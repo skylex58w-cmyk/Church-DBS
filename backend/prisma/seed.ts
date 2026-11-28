@@ -22,6 +22,7 @@ async function main() {
     { name: 'members.view', description: 'View members' },
     { name: 'members.create', description: 'Create members' },
     { name: 'members.update', description: 'Update members' },
+    { name: 'members.transfer', description: 'Transfer members between authorized branches' },
     { name: 'attendance.view', description: 'View attendance sessions and records' },
     { name: 'attendance.create', description: 'Create attendance sessions and mark attendance' },
     { name: 'attendance.update', description: 'Update attendance records' },
