@@ -22,5 +22,5 @@ ALTER TABLE "MemberStatusChange" ADD CONSTRAINT "MemberStatusChange_changedById_
   FOREIGN KEY ("changedById") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 INSERT INTO "MemberStatusChange" ("memberId", "branchId", "changedById", "previousStatus", "newStatus", "reason", "changedAt")
-SELECT mt."sourceMemberId", mt."sourceBranchId", mt."transferredById", 'ACTIVE', 'TRANSFERRED', mt."reason", mt."transferredAt"
+SELECT mt."sourceMemberId", mt."sourceBranchId", mt."transferredById", 'UNKNOWN', 'TRANSFERRED', mt."reason", mt."transferredAt"
 FROM "MemberTransfer" mt;
