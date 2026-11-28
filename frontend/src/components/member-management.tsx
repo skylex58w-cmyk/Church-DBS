@@ -18,6 +18,13 @@ type Member = {
   joinedAt: string | null;
 };
 
+type MemberReport = {
+  total: number;
+  byStatus: Record<Member["membershipStatus"], number>;
+  joinedThisMonth: number;
+  generatedAt: string;
+};
+
 type MemberForm = {
   firstName: string;
   lastName: string;
@@ -44,6 +51,8 @@ const statusLabel: Record<Member["membershipStatus"], string> = {
 
 export function MemberManagement({ branchId, accessToken }: { branchId: string; accessToken: string }) {
   const [members, setMembers] = useState<Member[]>([]);
+  const [report, setReport] = useState<MemberReport | null>(null);
+  const [exporting, setExporting] = useState(false);
   const [search, setSearch] = useState("");
   const [form, setForm] = useState<MemberForm>(emptyForm);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -75,6 +84,23 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
     void loadMembers(search);
   }, [loadMembers, search]);
 
+  useEffect(() => {
+    let cancelled = false;
+    async function loadReport() {
+      setReport(null);
+      try {
+        const data = await apiRequest<MemberReport>("/members/report", {
+          method: "GET", headers: branchHeaders,
+        }, accessToken);
+        if (!cancelled) setReport(data);
+      } catch (err) {
+        if (!cancelled) setError(err instanceof Error ? err.message : "Unable to load membership report.");
+      }
+    }
+    void loadReport();
+    return () => { cancelled = true; };
+  }, [accessToken, branchId]);
+
   function startCreate() {
     setEditingId(null);
     setForm(emptyForm);
@@ -99,6 +125,42 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
     });
     setNotice("");
     setShowForm(true);
+  }
+
+  async function exportMembers() {
+    setExporting(true);
+    setError("");
+    try {
+      const data = await apiRequest<Member[]>("/members/export", {
+        method: "GET", headers: branchHeaders,
+      }, accessToken);
+      const columns: (keyof Member)[] = [
+        "id", "firstName", "middleName", "lastName", "phone", "email", "gender",
+        "dateOfBirth", "address", "maritalStatus", "membershipStatus", "joinedAt",
+      ];
+      const csvCell = (value: unknown) => {
+        const text = value == null ? "" : value instanceof Date ? value.toISOString() : String(value);
+        return `"${text.replace(/"/g, '""')}"`;
+      };
+      const csv = [
+        columns.join(","),
+        ...data.map((member) => columns.map((column) => csvCell(member[column])).join(",")),
+      ].join("\r\n");
+      const blob = new Blob(["\\uFEFF", csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `church-members-${branchId}-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      setNotice(`Exported ${data.length} member records.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to export members.");
+    } finally {
+      setExporting(false);
+    }
   }
 
   async function submitMember(event: FormEvent<HTMLFormElement>) {
@@ -145,7 +207,32 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
           <h2 className="mt-1 text-xl font-semibold">Member directory</h2>
           <p className="mt-1 text-sm text-slate-500">Records are loaded and saved within the selected branch.</p>
         </div>
-        <button type="button" onClick={startCreate} className="rounded-lg bg-forest px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#103b2c]">Add member</button>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => void exportMembers()} disabled={exporting}
+            className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold hover:bg-slate-50 disabled:opacity-60">
+            {exporting ? "Preparing CSV…" : "Export CSV"}
+          </button>
+          <button type="button" onClick={startCreate} className="rounded-lg bg-forest px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#103b2c]">Add member</button>
+        </div>
+      </div>
+
+      <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        {([
+          ["Total members", report?.total],
+          ["Active", report?.byStatus.ACTIVE],
+          ["Inactive", report?.byStatus.INACTIVE],
+          ["Transferred", report?.byStatus.TRANSFERRED],
+          ["Deceased", report?.byStatus.DECEASED],
+        ] as const).map(([label, value]) => (
+          <div key={label} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <p className="text-xs font-medium text-slate-500">{label}</p>
+            <p className="mt-1 text-2xl font-semibold text-slate-900">{value ?? "—"}</p>
+          </div>
+        ))}
+        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 sm:col-span-2 lg:col-span-5">
+          <p className="text-xs font-medium text-slate-500">New members this month</p>
+          <p className="mt-1 text-xl font-semibold text-slate-900">{report?.joinedThisMonth ?? "—"}</p>
+        </div>
       </div>
 
       <div className="mt-5 flex flex-col gap-3 sm:flex-row">
@@ -236,7 +323,7 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
           </tbody>
         </table>
       </div>
-      <p className="mt-3 text-xs text-slate-400">Showing up to 200 matching records. Member deletion and advanced member details are not available yet.</p>
+      <p className="mt-3 text-xs text-slate-400">The directory shows up to 200 matching records. CSV export includes all members in the selected branch.</p>
     </section>
   );
 }
