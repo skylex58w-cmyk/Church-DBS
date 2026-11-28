@@ -21,6 +21,7 @@ type Member = {
 type Branch = { id: number; name: string; code: string | null };
 type TransferHistory = { id: number; sourceMemberId: number; destinationMemberId: number; reason: string | null; transferredAt: string; sourceBranch: { id: number; name: string }; destinationBranch: { id: number; name: string }; transferredBy: { id: number; fullName: string | null; email: string } };
 type TransferResult = { kind: "SUCCESS"; transfer: TransferHistory; destinationMember: Member };
+type StatusChange = { id: number; previousStatus: string; newStatus: string; reason: string | null; changedAt: string; changedBy: { id: number; fullName: string | null; email: string } };
 
 type MemberReport = {
   total: number;
@@ -62,6 +63,9 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
   const [transferReason, setTransferReason] = useState("");
   const [transferring, setTransferring] = useState(false);
   const [transferHistory, setTransferHistory] = useState<TransferHistory[]>([]);
+  const [statusHistory, setStatusHistory] = useState<StatusChange[]>([]);
+  const [statusReason, setStatusReason] = useState("");
+  const [statusUpdating, setStatusUpdating] = useState(false);
   const [profile, setProfile] = useState<Member | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -145,14 +149,46 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
         method: "GET", headers: branchHeaders,
       }, accessToken);
       setProfile(data);
-      const history = await apiRequest<TransferHistory[]>(`/members/${memberId}/transfers`, {
-        method: "GET", headers: branchHeaders,
-      }, accessToken);
+      const [history, changes] = await Promise.all([
+        apiRequest<TransferHistory[]>(`/members/${memberId}/transfers`, { method: "GET", headers: branchHeaders }, accessToken),
+        apiRequest<StatusChange[]>(`/members/${memberId}/status-history`, { method: "GET", headers: branchHeaders }, accessToken),
+      ]);
       setTransferHistory(history);
+      setStatusHistory(changes);
+      setStatusReason("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to load member profile.");
     } finally {
       setProfileLoading(false);
+    }
+  }
+
+
+  async function submitStatusChange(status: "ACTIVE" | "INACTIVE" | "DECEASED") {
+    if (!profile) return;
+    setStatusUpdating(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await apiRequest<{ member: Member }>(`/members/${profile.id}/status`, {
+        method: "POST",
+        headers: { ...branchHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ status, reason: statusReason.trim() || null }),
+      }, accessToken);
+      setProfile(result.member);
+      setStatusReason("");
+      setNotice(`Membership status changed to ${statusLabel[status]}.`);
+      await loadMembers(search);
+      const [changes, refreshedReport] = await Promise.all([
+        apiRequest<StatusChange[]>(`/members/${profile.id}/status-history`, { method: "GET", headers: branchHeaders }, accessToken),
+        apiRequest<MemberReport>("/members/report", { method: "GET", headers: branchHeaders }, accessToken),
+      ]);
+      setStatusHistory(changes);
+      setReport(refreshedReport);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to update membership status.");
+    } finally {
+      setStatusUpdating(false);
     }
   }
 
@@ -260,7 +296,7 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
       dateOfBirth: form.dateOfBirth || null,
       address: form.address.trim() || null,
       maritalStatus: form.maritalStatus || null,
-      membershipStatus: form.membershipStatus,
+      membershipStatus: editingId ? undefined : form.membershipStatus,
       joinedAt: form.joinedAt || null,
     };
     try {
@@ -372,11 +408,11 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
             <label className="text-sm font-medium">Date joined
               <input type="date" value={form.joinedAt} onChange={(e) => setForm({ ...form, joinedAt: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2" />
             </label>
-            <label className="text-sm font-medium">Membership status
+            {!editingId && <label className="text-sm font-medium">Initial membership status
               <select value={form.membershipStatus} onChange={(e) => setForm({ ...form, membershipStatus: e.target.value as MemberForm["membershipStatus"] })} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2">
                 <option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option><option value="DECEASED">Deceased</option>
               </select>
-            </label>
+            </label>}
           </div>
           <button disabled={saving} className="mt-5 rounded-lg bg-forest px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60">
             {saving ? "Saving…" : editingId ? "Save changes" : "Register member"}
@@ -402,6 +438,34 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
               <div><dt className="text-xs text-slate-500">Date joined</dt><dd>{profile.joinedAt ? profile.joinedAt.slice(0, 10) : "—"}</dd></div>
               <div className="sm:col-span-2 lg:col-span-3"><dt className="text-xs text-slate-500">Address</dt><dd>{profile.address || "—"}</dd></div>
             </dl>
+          )}
+
+          {profile && profile.membershipStatus !== "TRANSFERRED" && profile.membershipStatus !== "DECEASED" && (
+            <div className="mt-5 border-t border-slate-200 pt-4">
+              <h4 className="text-sm font-semibold">Update membership status</h4>
+              <label className="mt-2 block text-xs font-medium text-slate-600">Reason (optional)
+                <input maxLength={500} value={statusReason} onChange={(event) => setStatusReason(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" placeholder="Explain the status change" />
+              </label>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {profile.membershipStatus !== "ACTIVE" && <button type="button" disabled={statusUpdating} onClick={() => void submitStatusChange("ACTIVE")} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold disabled:opacity-50">Mark active</button>}
+                {profile.membershipStatus !== "INACTIVE" && <button type="button" disabled={statusUpdating} onClick={() => void submitStatusChange("INACTIVE")} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold disabled:opacity-50">Mark inactive</button>}
+                <button type="button" disabled={statusUpdating} onClick={() => void submitStatusChange("DECEASED")} className="rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 disabled:opacity-50">Mark deceased</button>
+              </div>
+            </div>
+          )}
+          {profile && statusHistory.length > 0 && (
+            <div className="mt-5 border-t border-slate-200 pt-4">
+              <h4 className="text-sm font-semibold">Membership status history</h4>
+              <ol className="mt-2 space-y-2 text-sm">
+                {statusHistory.map((item) => (
+                  <li key={item.id} className="rounded-lg bg-white p-3">
+                    <p className="font-medium">{item.previousStatus} → {item.newStatus}</p>
+                    <p className="mt-1 text-xs text-slate-500">{new Date(item.changedAt).toLocaleString()} · By {item.changedBy.fullName || item.changedBy.email}</p>
+                    {item.reason && <p className="mt-1 text-xs text-slate-600">Reason: {item.reason}</p>}
+                  </li>
+                ))}
+              </ol>
+            </div>
           )}
           {profile && transferHistory.length > 0 && (
             <div className="mt-5 border-t border-slate-200 pt-4">
