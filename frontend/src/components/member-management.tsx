@@ -357,8 +357,7 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
             </label>
             <label className="text-sm font-medium">Membership status
               <select value={form.membershipStatus} onChange={(e) => setForm({ ...form, membershipStatus: e.target.value as MemberForm["membershipStatus"] })} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2">
-                <option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option>
-                <option value="TRANSFERRED">Transferred</option><option value="DECEASED">Deceased</option>
+                <option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option><option value="DECEASED">Deceased</option>
               </select>
             </label>
           </div>
@@ -438,7 +437,7 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
                 <td className="px-3 py-3"><p className="font-medium">{member.firstName} {member.middleName ? member.middleName + " " : ""}{member.lastName}</p><p className="mt-1 text-xs text-slate-400">Member #{member.id}</p></td>
                 <td className="px-3 py-3 text-slate-600">{member.phone || member.email || "—"}{member.phone && member.email ? <p className="mt-1 text-xs text-slate-400">{member.email}</p> : null}</td>
                 <td className="px-3 py-3"><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium">{statusLabel[member.membershipStatus]}</span></td>
-                <td className="px-3 py-3 text-right"><div className="flex justify-end gap-3"><button type="button" onClick={() => void viewProfile(member.id)} className="font-medium text-slate-700 hover:underline">View</button><button type="button" onClick={() => startEdit(member)} className="font-medium text-forest hover:underline">Edit</button>{transferBranches.some((branch) => String(branch.id) !== branchId) && member.membershipStatus !== "TRANSFERRED" && member.membershipStatus !== "DECEASED" && <button type="button" onClick={() => { setTransferMemberId(member.id); setDestinationBranchId(""); setTransferReason(""); }} className="font-medium text-amber-700 hover:underline">Transfer</button>}</div></td>
+                <td className="px-3 py-3 text-right"><div className="flex justify-end gap-3"><button type="button" onClick={() => void viewProfile(member.id)} className="font-medium text-slate-700 hover:underline">View</button>{member.membershipStatus !== "TRANSFERRED" && <button type="button" onClick={() => startEdit(member)} className="font-medium text-forest hover:underline">Edit</button>}{transferBranches.some((branch) => String(branch.id) !== branchId) && member.membershipStatus !== "TRANSFERRED" && member.membershipStatus !== "DECEASED" && <button type="button" onClick={() => { setTransferMemberId(member.id); setDestinationBranchId(""); setTransferReason(""); }} className="font-medium text-amber-700 hover:underline">Transfer</button>}</div></td>
               </tr>
             ))}
             {!loading && members.length === 0 && <tr><td colSpan={4} className="px-3 py-10 text-center text-slate-500">No members found in this branch.</td></tr>}
