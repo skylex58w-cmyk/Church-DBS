@@ -303,7 +303,7 @@ router.patch(
   body('email').optional({ nullable: true }).isEmail().normalizeEmail(),
   body('address').optional({ nullable: true }).isString().trim().isLength({ max: 500 }),
   body('maritalStatus').optional({ nullable: true }).isString().trim().isLength({ max: 30 }),
-  body('membershipStatus').optional().isIn(['ACTIVE', 'INACTIVE', 'TRANSFERRED', 'DECEASED']),
+  body('membershipStatus').optional().isIn(['ACTIVE', 'INACTIVE', 'DECEASED']),
   body('joinedAt').optional({ nullable: true }).isISO8601({ strict: true }),
   async (req: MemberRequest, res) => {
     const errors = validationResult(req);
