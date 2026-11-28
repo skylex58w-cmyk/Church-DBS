@@ -216,6 +216,20 @@ describe('requirePermission PostgreSQL integration', () => {
     assert.equal(body.data.approvedById, globalUser.id);
   });
 
+  it('returns database-backed finance totals scoped to the active branch', async () => {
+    const response = await get('/finance/summary', tokenFor(branchUser), { 'x-branch-id': String(branchA.id) });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.data.currency, 'NGN');
+    assert.equal(body.data.approvedIncomeAmount, '1250.50');
+    assert.equal(body.data.approvedExpenseAmount, '0.00');
+    assert.equal(body.data.netApprovedAmount, '1250.50');
+    assert.equal(body.data.pendingCount, 0);
+    assert.equal(body.data.rejectedCount, 0);
+    assert.equal(body.data.transactionCount, 1);
+  });
+
+
   it('lists only attendance sessions belonging to the active branch', async () => {
     const response = await get('/attendance', tokenFor(branchUser), { 'x-branch-id': String(branchA.id) });
     assert.equal(response.status, 200);
