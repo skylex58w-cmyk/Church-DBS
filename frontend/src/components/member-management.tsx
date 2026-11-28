@@ -18,6 +18,10 @@ type Member = {
   joinedAt: string | null;
 };
 
+type Branch = { id: number; name: string; code: string | null };
+type TransferHistory = { id: number; sourceMemberId: number; destinationMemberId: number; reason: string | null; transferredAt: string; sourceBranch: { id: number; name: string }; destinationBranch: { id: number; name: string }; transferredBy: { id: number; fullName: string | null; email: string } };
+type TransferResult = { kind: "SUCCESS"; transfer: TransferHistory; destinationMember: Member };
+
 type MemberReport = {
   total: number;
   byStatus: Record<Member["membershipStatus"], number>;
@@ -52,6 +56,12 @@ const statusLabel: Record<Member["membershipStatus"], string> = {
 export function MemberManagement({ branchId, accessToken }: { branchId: string; accessToken: string }) {
   const [members, setMembers] = useState<Member[]>([]);
   const [report, setReport] = useState<MemberReport | null>(null);
+  const [transferBranches, setTransferBranches] = useState<Branch[]>([]);
+  const [transferMemberId, setTransferMemberId] = useState<number | null>(null);
+  const [destinationBranchId, setDestinationBranchId] = useState("");
+  const [transferReason, setTransferReason] = useState("");
+  const [transferring, setTransferring] = useState(false);
+  const [transferHistory, setTransferHistory] = useState<TransferHistory[]>([]);
   const [profile, setProfile] = useState<Member | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -112,7 +122,7 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
       const data = await apiRequest<Member>(`/members/${memberId}`, {
         method: "GET", headers: branchHeaders,
       }, accessToken);
-      setProfile(data);
+      setProfile(data);\n      const history = await apiRequest<TransferHistory[]>(`/members/${memberId}/transfers`, { method: "GET", headers: branchHeaders }, accessToken);\n      setTransferHistory(history);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to load member profile.");
     } finally {
@@ -144,6 +154,33 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
     });
     setNotice("");
     setShowForm(true);
+  }
+
+  async function submitTransfer() {
+    if (!transferMemberId || !destinationBranchId) return;
+    setTransferring(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await apiRequest<TransferResult>(`/members/${transferMemberId}/transfer`, {
+        method: "POST",
+        headers: { ...branchHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ destinationBranchId: Number(destinationBranchId), reason: transferReason.trim() || null }),
+      }, accessToken);
+      setTransferMemberId(null);
+      setDestinationBranchId("");
+      setTransferReason("");
+      setProfile(null);
+      setTransferHistory([]);
+      setNotice(`Member transferred successfully to ${result.transfer.destinationBranch.name}. New member record #${result.destinationMember.id}.`);
+      await loadMembers(search);
+      const refreshedReport = await apiRequest<MemberReport>("/members/report", { method: "GET", headers: branchHeaders }, accessToken);
+      setReport(refreshedReport);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to transfer member.");
+    } finally {
+      setTransferring(false);
+    }
   }
 
   async function exportMembers() {
@@ -344,6 +381,28 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
         </section>
       )}
 
+      {transferMemberId !== null && (
+        <section className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4">
+          <h3 className="font-semibold">Transfer member #{transferMemberId}</h3>
+          <p className="mt-1 text-xs text-slate-600">The source record and its attendance history remain in this branch. A linked active record is created in the destination branch.</p>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <label className="text-sm font-medium">Destination branch
+              <select value={destinationBranchId} onChange={(event) => setDestinationBranchId(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2">
+                <option value="">Select destination</option>
+                {transferBranches.filter((branch) => String(branch.id) !== branchId).map((branch) => <option key={branch.id} value={String(branch.id)}>{branch.name}</option>)}
+              </select>
+            </label>
+            <label className="text-sm font-medium">Transfer reason (optional)
+              <input maxLength={500} value={transferReason} onChange={(event) => setTransferReason(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2" placeholder="e.g. Relocation" />
+            </label>
+          </div>
+          <div className="mt-4 flex gap-3">
+            <button type="button" disabled={!destinationBranchId || transferring} onClick={() => void submitTransfer()} className="rounded-lg bg-forest px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{transferring ? "Transferring…" : "Confirm transfer"}</button>
+            <button type="button" disabled={transferring} onClick={() => setTransferMemberId(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm">Cancel</button>
+          </div>
+        </section>
+      )}
+
       <div className="mt-5 overflow-x-auto">
         <table className="w-full min-w-[620px] text-left text-sm">
           <thead><tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
@@ -356,7 +415,7 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
                 <td className="px-3 py-3"><p className="font-medium">{member.firstName} {member.middleName ? member.middleName + " " : ""}{member.lastName}</p><p className="mt-1 text-xs text-slate-400">Member #{member.id}</p></td>
                 <td className="px-3 py-3 text-slate-600">{member.phone || member.email || "—"}{member.phone && member.email ? <p className="mt-1 text-xs text-slate-400">{member.email}</p> : null}</td>
                 <td className="px-3 py-3"><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium">{statusLabel[member.membershipStatus]}</span></td>
-                <td className="px-3 py-3 text-right"><div className="flex justify-end gap-3"><button type="button" onClick={() => void viewProfile(member.id)} className="font-medium text-slate-700 hover:underline">View</button><button type="button" onClick={() => startEdit(member)} className="font-medium text-forest hover:underline">Edit</button></div></td>
+                <td className="px-3 py-3 text-right"><div className="flex justify-end gap-3"><button type="button" onClick={() => void viewProfile(member.id)} className="font-medium text-slate-700 hover:underline">View</button><button type="button" onClick={() => startEdit(member)} className="font-medium text-forest hover:underline">Edit</button>{transferBranches.some((branch) => String(branch.id) !== branchId) && member.membershipStatus !== "TRANSFERRED" && member.membershipStatus !== "DECEASED" && <button type="button" onClick={() => { setTransferMemberId(member.id); setDestinationBranchId(""); setTransferReason(""); }} className="font-medium text-amber-700 hover:underline">Transfer</button>}</div></td>
               </tr>
             ))}
             {!loading && members.length === 0 && <tr><td colSpan={4} className="px-3 py-10 text-center text-slate-500">No members found in this branch.</td></tr>}
