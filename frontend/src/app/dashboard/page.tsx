@@ -278,6 +278,7 @@ function DashboardContent() {
                       <th className="px-3 py-3 text-right font-medium">Present</th>
                       <th className="px-3 py-3 text-right font-medium">Late</th>
                       <th className="px-3 py-3 text-right font-medium">Absent</th>
+                      <th className="px-3 py-3 text-right font-medium">Excused</th>
                     </>}
                   </tr>
                 </thead>
@@ -292,6 +293,7 @@ function DashboardContent() {
                         <td className="px-3 py-3 text-right tabular-nums">{month.present.toLocaleString()}</td>
                         <td className="px-3 py-3 text-right tabular-nums">{month.late.toLocaleString()}</td>
                         <td className="px-3 py-3 text-right tabular-nums">{month.absent.toLocaleString()}</td>
+                        <td className="px-3 py-3 text-right tabular-nums">{month.excused.toLocaleString()}</td>
                       </>}
                     </tr>
                   ))}
