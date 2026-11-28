@@ -99,9 +99,26 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
   useEffect(() => {
     let cancelled = false;
     setTransferBranches([]);
-    apiRequest<Branch[]>("/branches", { method: "GET" }, accessToken)
-      .then((data) => { if (!cancelled) setTransferBranches(data); })
-      .catch(() => { if (!cancelled) setTransferBranches([]); });
+    type BranchAccess = { roleAssignments: Array<{ branchId: number | null }> };
+    async function loadTransferBranches() {
+      try {
+        const current = await apiRequest<BranchAccess>("/auth/me", { method: "GET" }, accessToken);
+        const assigned = Array.from(new Set(current.roleAssignments.map((item) => item.branchId)));
+        if (assigned.includes(null)) {
+          const all = await apiRequest<Branch[]>("/branches", { method: "GET" }, accessToken);
+          if (!cancelled) setTransferBranches(all);
+          return;
+        }
+        const scoped = await Promise.allSettled(assigned.filter((id): id is number => id !== null).map((id) =>
+          apiRequest<Branch[]>("/branches", { method: "GET", headers: { "X-Branch-Id": String(id) } }, accessToken),
+        ));
+        const visible = scoped.flatMap((result) => result.status === "fulfilled" ? result.value : []);
+        if (!cancelled) setTransferBranches(Array.from(new Map(visible.map((item) => [item.id, item])).values()));
+      } catch {
+        if (!cancelled) setTransferBranches([]);
+      }
+    }
+    void loadTransferBranches();
     async function loadReport() {
       setReport(null);
       setProfile(null);
