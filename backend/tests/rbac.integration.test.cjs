@@ -318,6 +318,17 @@ describe('requirePermission PostgreSQL integration', () => {
     assert.equal(current.absent, 0);
   });
 
+
+  it('returns membership status totals scoped to the active branch', async () => {
+    const response = await get('/members/report', tokenFor(branchUser), { 'x-branch-id': String(branchA.id) });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.data.total, 1);
+    assert.deepEqual(body.data.byStatus, { ACTIVE: 1, INACTIVE: 0, TRANSFERRED: 0, DECEASED: 0 });
+    assert.equal(body.data.joinedThisMonth, 0);
+    assert.ok(body.data.generatedAt);
+  });
+
   it('lists only members belonging to the active branch', async () => {
     const response = await get('/members', tokenFor(branchUser), { 'x-branch-id': String(branchA.id) });
     assert.equal(response.status, 200);
