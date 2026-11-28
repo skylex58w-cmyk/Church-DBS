@@ -436,6 +436,9 @@ router.patch(
     }
     const branchId = activeBranch(req, res);
     if (branchId === null) return;
+    if (Object.prototype.hasOwnProperty.call(req.body, 'membershipStatus')) {
+      return res.status(400).json({ success: false, error: { code: 'STATUS_WORKFLOW_REQUIRED', message: 'Use POST /members/:memberId/status to change membership status' } });
+    }
     const allowed = ['firstName', 'lastName', 'middleName', 'gender', 'dateOfBirth', 'phone', 'email', 'address', 'maritalStatus', 'joinedAt'];
     const data: Record<string, unknown> = {};
     for (const key of allowed) if (Object.prototype.hasOwnProperty.call(req.body, key)) data[key] = req.body[key];
