@@ -15,7 +15,7 @@ All endpoints are mounted under `/api/v1/members` and require a bearer access to
 | GET | `/export` | `members.view` | Return all member records in the active branch for CSV export |
 | GET | `/:memberId` | `members.view` | Read one member profile in the active branch |
 | POST | `/` | `members.create` | Create a member in the active branch |
-| PATCH | `/:memberId` | `members.update` | Update an existing member in the active branch |
+| PATCH | `/:memberId` | `members.update` | Update an existing member in the active branch |\n| POST | `/:memberId/transfer` | `members.transfer` | Transfer a member to another authorized branch |\n| GET | `/:memberId/transfers` | `members.view` | Read transfer history for a member record in the active branch |
 
 The server assigns the branch from the authenticated request context. A submitted `branchId` in a create payload is ignored. Read and update queries include both member ID and active branch ID; a record in another branch is reported as not found. This avoids exposing whether an out-of-scope member ID exists.
 
@@ -27,7 +27,7 @@ The server assigns the branch from the authenticated request context. A submitte
 The permissions `members.view`, `members.create`, and `members.update` are part of the seeded permission catalogue. They must be granted to the relevant role at the appropriate global or branch scope. A branch administrator cannot gain access to another branch by changing the client-supplied header because RBAC validates that scope against the user's assignments and grants.
 
 ## Migration
-Apply the migration with `npm run prisma:migrate:deploy` from `backend`. The migration creates the `Member` table and branch foreign key. Back up an existing production database before applying migrations.
+Apply the migration with `npm run prisma:migrate:deploy` from `backend`. The migrations create the `Member` and `MemberTransfer` tables and their branch/member/user foreign keys. Back up an existing production database before applying migrations.
 
 ## Current scope
 This stage does not yet implement member deletion, households/families, or pastoral notes. Attendance and membership status changes are handled through their respective workflows. Sensitive pastoral records should not be stored in the general member profile. Sensitive pastoral records should not be stored in the general member profile.
