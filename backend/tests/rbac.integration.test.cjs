@@ -231,6 +231,26 @@ describe('requirePermission PostgreSQL integration', () => {
     assert.equal(body.data.transactionCount, 1);
   });
 
+  it('generates a date-filtered financial report scoped to the active branch', async () => {
+    const response = await get('/finance/report?from=2026-11-22&to=2026-11-22', tokenFor(branchUser), { 'x-branch-id': String(branchA.id) });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.data.from, '2026-11-22');
+    assert.equal(body.data.to, '2026-11-22');
+    assert.equal(body.data.approvedIncomeAmount, '1250.50');
+    assert.equal(body.data.approvedExpenseAmount, '0.00');
+    assert.equal(body.data.netApprovedAmount, '1250.50');
+    assert.equal(body.data.transactionCount, 1);
+    assert.deepEqual(body.data.categories, [{ type: 'INCOME', category: 'Offering', amount: '1250.50', count: 1 }]);
+  });
+
+  it('rejects invalid or reversed financial report date ranges', async () => {
+    const invalid = await get('/finance/report?from=2026-02-30&to=2026-11-22', tokenFor(branchUser), { 'x-branch-id': String(branchA.id) });
+    assert.equal(invalid.status, 400);
+    const reversed = await get('/finance/report?from=2026-11-23&to=2026-11-22', tokenFor(branchUser), { 'x-branch-id': String(branchA.id) });
+    assert.equal(reversed.status, 400);
+  });
+
 
   it('lists only attendance sessions belonging to the active branch', async () => {
     const response = await get('/attendance', tokenFor(branchUser), { 'x-branch-id': String(branchA.id) });
