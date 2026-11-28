@@ -21,7 +21,7 @@ All endpoints require a bearer access token and an active branch selected with `
 - Approver, decision timestamp, and rejection reason are stored with the transaction.
 - Amounts use PostgreSQL `DECIMAL(12,2)`; the API accepts positive values with at most two decimal places.
 
-The current API records NGN transactions only. It does not yet implement account reconciliation, budgets, cashbook exports, or financial reporting.
+The current API records NGN transactions only. Account reconciliation, budgets, and a full cashbook remain outside the current scope.
 
 
 ## Financial summary
