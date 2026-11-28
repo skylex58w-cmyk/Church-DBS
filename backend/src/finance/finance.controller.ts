@@ -1,6 +1,6 @@
 import { Router, Request } from 'express';
 import { body, validationResult } from 'express-validator';
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import { requirePermission } from '../rbac/requirePermission';
 
 const router = Router();
@@ -101,6 +101,52 @@ router.post(
   },
 );
 
+router.get('/summary', requirePermission('finance.record') as any, async (req: FinanceRequest, res) => {
+  const branchId = activeBranch(req, res);
+  if (branchId === null) return;
+  try {
+    const [income, expense, pending, rejected, transactionCount] = await Promise.all([
+      prisma.financeTransaction.aggregate({
+        where: { branchId, type: 'INCOME', status: 'APPROVED' },
+        _sum: { amount: true },
+        _count: { _all: true },
+      }),
+      prisma.financeTransaction.aggregate({
+        where: { branchId, type: 'EXPENSE', status: 'APPROVED' },
+        _sum: { amount: true },
+        _count: { _all: true },
+      }),
+      prisma.financeTransaction.aggregate({
+        where: { branchId, status: 'PENDING' },
+        _sum: { amount: true },
+        _count: { _all: true },
+      }),
+      prisma.financeTransaction.count({ where: { branchId, status: 'REJECTED' } }),
+      prisma.financeTransaction.count({ where: { branchId } }),
+    ]);
+    const incomeAmount = income._sum.amount ?? new Prisma.Decimal(0);
+    const expenseAmount = expense._sum.amount ?? new Prisma.Decimal(0);
+    const pendingAmount = pending._sum.amount ?? new Prisma.Decimal(0);
+    return res.json({
+      success: true,
+      data: {
+        currency: 'NGN',
+        approvedIncomeAmount: incomeAmount.toFixed(2),
+        approvedExpenseAmount: expenseAmount.toFixed(2),
+        netApprovedAmount: incomeAmount.minus(expenseAmount).toFixed(2),
+        pendingAmount: pendingAmount.toFixed(2),
+        approvedIncomeCount: income._count._all,
+        approvedExpenseCount: expense._count._all,
+        pendingCount: pending._count._all,
+        rejectedCount: rejected,
+        transactionCount,
+      },
+    });
+  } catch (error) {
+    console.error('Finance summary failed', error);
+    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Unable to retrieve financial summary' } });
+  }
+});
 router.get('/:transactionId', requirePermission('finance.record') as any, async (req: FinanceRequest, res) => {
   const branchId = activeBranch(req, res);
   const transactionId = positiveId(req.params.transactionId);
