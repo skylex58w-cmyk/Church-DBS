@@ -19,6 +19,19 @@ type Transaction = {
   approvedAt: string | null;
 };
 
+type FinanceSummary = {
+  currency: "NGN";
+  approvedIncomeAmount: string;
+  approvedExpenseAmount: string;
+  netApprovedAmount: string;
+  pendingAmount: string;
+  approvedIncomeCount: number;
+  approvedExpenseCount: number;
+  pendingCount: number;
+  rejectedCount: number;
+  transactionCount: number;
+};
+
 type TransactionType = Transaction["type"];
 type TransactionStatus = Transaction["status"];
 
@@ -28,6 +41,7 @@ const money = (amount: string | number) => new Intl.NumberFormat("en-NG", {
 
 export function FinanceManagement({ branchId, accessToken }: { branchId: string; accessToken: string }) {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [summary, setSummary] = useState<FinanceSummary | null>(null);
   const [type, setType] = useState<TransactionType>("INCOME");
   const [category, setCategory] = useState("");
   const [amount, setAmount] = useState("");
@@ -51,8 +65,12 @@ export function FinanceManagement({ branchId, accessToken }: { branchId: string;
       if (filterStatus) params.set("status", filterStatus);
       if (filterType) params.set("type", filterType);
       const suffix = params.size ? `?${params.toString()}` : "";
-      const rows = await apiRequest<Transaction[]>(`/finance${suffix}`, { method: "GET", headers }, accessToken);
+      const [rows, totals] = await Promise.all([
+        apiRequest<Transaction[]>(`/finance${suffix}`, { method: "GET", headers }, accessToken),
+        apiRequest<FinanceSummary>("/finance/summary", { method: "GET", headers }, accessToken),
+      ]);
       setTransactions(rows);
+      setSummary(totals);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to load financial transactions.");
     } finally {
@@ -103,11 +121,6 @@ export function FinanceManagement({ branchId, accessToken }: { branchId: string;
     } finally { setSaving(false); }
   }
 
-  const approvedIncome = transactions.filter((row) => row.type === "INCOME" && row.status === "APPROVED")
-    .reduce((sum, row) => sum + Number(row.amount), 0);
-  const approvedExpense = transactions.filter((row) => row.type === "EXPENSE" && row.status === "APPROVED")
-    .reduce((sum, row) => sum + Number(row.amount), 0);
-
   return (
     <section className="mt-8 rounded-2xl border border-slate-200 bg-white p-6">
       <div>
@@ -119,11 +132,13 @@ export function FinanceManagement({ branchId, accessToken }: { branchId: string;
       {error && <p role="alert" className="mt-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
       {notice && <p role="status" className="mt-4 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
 
-      <div className="mt-5 grid gap-3 sm:grid-cols-2">
-        <div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-500">Approved income in loaded results</p><p className="mt-1 text-xl font-semibold text-emerald-700">{money(approvedIncome)}</p></div>
-        <div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-500">Approved expenses in loaded results</p><p className="mt-1 text-xl font-semibold text-slate-800">{money(approvedExpense)}</p></div>
+      <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-500">Approved income</p><p className="mt-1 text-xl font-semibold text-emerald-700">{summary ? money(summary.approvedIncomeAmount) : "—"}</p><p className="mt-1 text-xs text-slate-400">{summary?.approvedIncomeCount ?? 0} approved entries</p></div>
+        <div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-500">Approved expenses</p><p className="mt-1 text-xl font-semibold text-slate-800">{summary ? money(summary.approvedExpenseAmount) : "—"}</p><p className="mt-1 text-xs text-slate-400">{summary?.approvedExpenseCount ?? 0} approved entries</p></div>
+        <div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-500">Net approved balance</p><p className="mt-1 text-xl font-semibold">{summary ? money(summary.netApprovedAmount) : "—"}</p><p className="mt-1 text-xs text-slate-400">Approved income less expenses</p></div>
+        <div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-500">Awaiting approval</p><p className="mt-1 text-xl font-semibold text-amber-700">{summary?.pendingCount ?? "—"}</p><p className="mt-1 text-xs text-slate-400">{summary ? money(summary.pendingAmount) : "Loading total…"}</p></div>
       </div>
-      <p className="mt-2 text-xs text-slate-400">Figures are calculated from the currently loaded (maximum 200) transactions and are not a complete financial statement.</p>
+      <p className="mt-2 text-xs text-slate-400">{summary ? `Database totals across all ${summary.transactionCount} transactions in this branch · ${summary.rejectedCount} rejected` : "Loading branch financial summary…"}</p>
 
       <form onSubmit={submitTransaction} className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
         <h3 className="font-semibold">Record a transaction</h3>
