@@ -59,6 +59,42 @@ router.get('/', requirePermission('members.view') as any, async (req: MemberRequ
   }
 });
 
+
+router.get('/report', requirePermission('members.view') as any, async (req: MemberRequest, res) => {
+  const branchId = activeBranch(req, res);
+  if (branchId === null) return;
+  try {
+    const now = new Date();
+    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const [total, grouped, joinedThisMonth] = await Promise.all([
+      prisma.member.count({ where: { branchId } }),
+      prisma.member.groupBy({
+        by: ['membershipStatus'],
+        where: { branchId },
+        _count: { _all: true },
+      }),
+      prisma.member.count({
+        where: { branchId, joinedAt: { gte: monthStart } },
+      }),
+    ]);
+    const counts = new Map(grouped.map((item) => [item.membershipStatus, item._count._all]));
+    const statuses = ['ACTIVE', 'INACTIVE', 'TRANSFERRED', 'DECEASED'] as const;
+    const byStatus = Object.fromEntries(statuses.map((status) => [status, counts.get(status) ?? 0]));
+    return res.json({
+      success: true,
+      data: {
+        total,
+        byStatus,
+        joinedThisMonth,
+        generatedAt: now.toISOString(),
+      },
+    });
+  } catch (error) {
+    console.error('Member report failed', error);
+    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Unable to generate member report' } });
+  }
+});
+
 router.post(
   '/',
   requirePermission('members.create') as any,
