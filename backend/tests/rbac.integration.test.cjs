@@ -550,6 +550,26 @@ describe('requirePermission PostgreSQL integration', () => {
     assert.equal(audit.destinationMemberId, transferDestinationMember.id);
   });
 
+  it('keeps the transferred source record read-only', async () => {
+    const response = await fetch(`${baseUrl}/members/${memberInA.id}`, {
+      method: 'PATCH',
+      headers: { authorization: `Bearer ${tokenFor(globalUser)}`, 'x-branch-id': String(branchA.id), 'content-type': 'application/json' },
+      body: JSON.stringify({ firstName: 'Changed after transfer' }),
+    });
+    assert.equal(response.status, 409);
+    const unchanged = await prisma.member.findUnique({ where: { id: memberInA.id } });
+    assert.equal(unchanged.firstName, 'Ada');
+    assert.equal(unchanged.membershipStatus, 'TRANSFERRED');
+  });
+
+  it('allows authorized destination-branch users to inspect the transfer history', async () => {
+    const response = await get(`/members/${transferDestinationMember.id}/transfers`, tokenFor(globalUser), { 'x-branch-id': String(branchB.id) });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.data.length, 1);
+    assert.equal(body.data[0].destinationMemberId, transferDestinationMember.id);
+  });
+
   it('returns transfer history only through a member in the active branch', async () => {
     const response = await get(`/members/${memberInA.id}/transfers`, tokenFor(branchUser), { 'x-branch-id': String(branchA.id) });
     assert.equal(response.status, 200);
