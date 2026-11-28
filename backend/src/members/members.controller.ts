@@ -147,6 +147,135 @@ router.post(
   },
 );
 
+
+async function hasBranchPermission(userId: number, branchId: number, permissionName: string): Promise<boolean> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      roles: {
+        select: {
+          branchId: true,
+          role: { select: { rolePermission: { select: { branchId: true, permission: { select: { name: true } } } } } },
+        },
+      },
+    },
+  });
+  if (!user) return false;
+  return user.roles.some((assignment) =>
+    (assignment.branchId === null || assignment.branchId === branchId) &&
+    assignment.role.rolePermission.some((grant) =>
+      (grant.branchId === null || grant.branchId === branchId) && grant.permission.name === permissionName,
+    ),
+  );
+}
+
+router.post(
+  '/:memberId/transfer',
+  requirePermission('members.transfer') as any,
+  body('destinationBranchId').isInt({ min: 1 }),
+  body('reason').optional({ nullable: true }).isString().trim().isLength({ max: 500 }),
+  async (req: MemberRequest, res) => {
+    const errors = validationResult(req);
+    const sourceBranchId = activeBranch(req, res);
+    const memberId = positiveId(req.params.memberId);
+    if (sourceBranchId === null) return;
+    if (!errors.isEmpty() || memberId === null) {
+      return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Provide a valid member ID and destination branch' } });
+    }
+    const destinationBranchId = positiveId(req.body.destinationBranchId);
+    if (destinationBranchId === null || destinationBranchId === sourceBranchId) {
+      return res.status(400).json({ success: false, error: { code: 'INVALID_DESTINATION', message: 'Destination must be a different valid branch' } });
+    }
+    try {
+      const destination = await prisma.branch.findUnique({ where: { id: destinationBranchId }, select: { id: true } });
+      if (!destination) return res.status(404).json({ success: false, error: { code: 'BRANCH_NOT_FOUND', message: 'Destination branch was not found' } });
+      if (!req.user || !(await hasBranchPermission(req.user.id, destinationBranchId, 'members.transfer'))) {
+        return res.status(403).json({ success: false, error: { code: 'DESTINATION_PERMISSION_REQUIRED', message: 'You must also have member-transfer permission in the destination branch' } });
+      }
+
+      const result = await prisma.$transaction(async (tx) => {
+        const source = await tx.member.findFirst({ where: { id: memberId, branchId: sourceBranchId }, select: memberSelect });
+        if (!source) return { kind: 'NOT_FOUND' as const };
+        if (source.membershipStatus === 'TRANSFERRED') return { kind: 'ALREADY_TRANSFERRED' as const };
+        if (source.membershipStatus === 'DECEASED') return { kind: 'DECEASED' as const };
+
+        const destinationMember = await tx.member.create({
+          data: {
+            branchId: destinationBranchId,
+            firstName: source.firstName,
+            lastName: source.lastName,
+            middleName: source.middleName,
+            gender: source.gender,
+            dateOfBirth: source.dateOfBirth,
+            phone: source.phone,
+            email: source.email,
+            address: source.address,
+            maritalStatus: source.maritalStatus,
+            membershipStatus: 'ACTIVE',
+            joinedAt: source.joinedAt,
+          },
+          select: memberSelect,
+        });
+        await tx.member.update({
+          where: { id: source.id },
+          data: { membershipStatus: 'TRANSFERRED' },
+        });
+        const transfer = await tx.memberTransfer.create({
+          data: {
+            sourceMemberId: source.id,
+            destinationMemberId: destinationMember.id,
+            sourceBranchId,
+            destinationBranchId,
+            transferredById: req.user!.id,
+            reason: typeof req.body.reason === 'string' && req.body.reason.trim() ? req.body.reason.trim() : null,
+          },
+          select: {
+            id: true, sourceMemberId: true, destinationMemberId: true,
+            sourceBranchId: true, destinationBranchId: true, reason: true, transferredAt: true,
+            transferredBy: { select: { id: true, fullName: true, email: true } },
+            sourceBranch: { select: { id: true, name: true } },
+            destinationBranch: { select: { id: true, name: true } },
+          },
+        });
+        return { kind: 'SUCCESS' as const, transfer, destinationMember };
+      });
+
+      if (result.kind === 'NOT_FOUND') return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Member was not found in this branch' } });
+      if (result.kind === 'ALREADY_TRANSFERRED') return res.status(409).json({ success: false, error: { code: 'MEMBER_ALREADY_TRANSFERRED', message: 'This member has already been transferred' } });
+      if (result.kind === 'DECEASED') return res.status(409).json({ success: false, error: { code: 'MEMBER_NOT_TRANSFERABLE', message: 'A deceased member cannot be transferred' } });
+      return res.status(201).json({ success: true, data: result });
+    } catch (error) {
+      console.error('Member transfer failed', error);
+      return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Unable to transfer member' } });
+    }
+  },
+);
+
+router.get('/:memberId/transfers', requirePermission('members.view') as any, async (req: MemberRequest, res) => {
+  const branchId = activeBranch(req, res);
+  const memberId = positiveId(req.params.memberId);
+  if (branchId === null) return;
+  if (memberId === null) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Member ID must be a positive integer' } });
+  try {
+    const member = await prisma.member.findFirst({ where: { id: memberId, branchId }, select: { id: true } });
+    if (!member) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Member was not found in this branch' } });
+    const transfers = await prisma.memberTransfer.findMany({
+      where: { OR: [{ sourceMemberId: memberId }, { destinationMemberId: memberId }] },
+      select: {
+        id: true, sourceMemberId: true, destinationMemberId: true, reason: true, transferredAt: true,
+        sourceBranch: { select: { id: true, name: true } },
+        destinationBranch: { select: { id: true, name: true } },
+        transferredBy: { select: { id: true, fullName: true, email: true } },
+      },
+      orderBy: [{ transferredAt: 'desc' }, { id: 'desc' }],
+    });
+    return res.json({ success: true, data: transfers });
+  } catch (error) {
+    console.error('Member transfer history failed', error);
+    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Unable to retrieve member transfer history' } });
+  }
+});
+
 router.get('/:memberId', requirePermission('members.view') as any, async (req: MemberRequest, res) => {
   const branchId = activeBranch(req, res);
   const memberId = positiveId(req.params.memberId);
