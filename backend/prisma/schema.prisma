@@ -18,6 +18,7 @@ model User {
   recordedTransactions FinanceTransaction[] @relation("FinanceRecordedBy")
   approvedTransactions FinanceTransaction[] @relation("FinanceApprovedBy")
   memberTransfers MemberTransfer[]
+  memberStatusChanges MemberStatusChange[]
 }
 
 model Branch {
@@ -32,6 +33,7 @@ model Branch {
   financeTransactions FinanceTransaction[]
   outgoingMemberTransfers MemberTransfer[] @relation("TransferSourceBranch")
   incomingMemberTransfers MemberTransfer[] @relation("TransferDestinationBranch")
+  memberStatusChanges MemberStatusChange[]
 }
 
 model Role {
@@ -103,6 +105,7 @@ model Member {
   attendanceRecords AttendanceRecord[]
   transfersFrom MemberTransfer[] @relation("TransferSourceMember")
   transfersTo MemberTransfer[] @relation("TransferDestinationMember")
+  statusChanges MemberStatusChange[]
   branchId       Int
   firstName      String
   lastName       String
@@ -199,4 +202,23 @@ model MemberTransfer {
   @@index([sourceBranchId, transferredAt])
   @@index([destinationBranchId, transferredAt])
   @@index([transferredById, transferredAt])
+}
+
+
+model MemberStatusChange {
+  id          Int      @id @default(autoincrement())
+  memberId    Int
+  branchId    Int
+  changedById Int
+  previousStatus String
+  newStatus   String
+  reason      String?
+  changedAt   DateTime @default(now())
+  member      Member   @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  branch      Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  changedBy   User     @relation(fields: [changedById], references: [id], onDelete: Restrict)
+
+  @@index([memberId, changedAt])
+  @@index([branchId, changedAt])
+  @@index([changedById, changedAt])
 }
