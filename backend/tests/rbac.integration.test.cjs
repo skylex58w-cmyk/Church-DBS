@@ -337,6 +337,15 @@ describe('requirePermission PostgreSQL integration', () => {
     assert.ok(!body.data.some((member) => member.id === memberInB.id));
   });
 
+  it('returns a member profile only within the active branch', async () => {
+    const response = await get(`/members/${memberInA.id}`, tokenFor(branchUser), { 'x-branch-id': String(branchA.id) });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.data.id, memberInA.id);
+    assert.equal(body.data.branchId, branchA.id);
+    assert.equal(body.data.firstName, 'Ada');
+  });
+
   it('lists only members belonging to the active branch', async () => {
     const response = await get('/members', tokenFor(branchUser), { 'x-branch-id': String(branchA.id) });
     assert.equal(response.status, 200);
