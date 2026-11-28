@@ -22,6 +22,15 @@ type DashboardSummary = {
   };
 };
 
+type DashboardTrends = {
+  range: { from: string; to: string };
+  attendanceIncluded: boolean;
+  months: Array<{
+    month: string; newMembers: number; cumulativeMembers: number;
+    sessions: number; present: number; late: number; absent: number; excused: number;
+  }>;
+};
+
 type CurrentUser = {
   id: number;
   email: string;
@@ -42,6 +51,8 @@ function DashboardContent() {
   const [branchError, setBranchError] = useState("");
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [summaryError, setSummaryError] = useState("");
+  const [trends, setTrends] = useState<DashboardTrends | null>(null);
+  const [trendsError, setTrendsError] = useState("");
 
   useEffect(() => {
     if (!accessToken || !activeBranchId) {
@@ -59,6 +70,27 @@ function DashboardContent() {
         if (active) {
           setSummary(null);
           setSummaryError(requestError instanceof Error ? requestError.message : "Dashboard statistics are unavailable.");
+        }
+      });
+    return () => { active = false; };
+  }, [accessToken, activeBranchId]);
+
+  useEffect(() => {
+    if (!accessToken || !activeBranchId) {
+      setTrends(null);
+      return;
+    }
+    let active = true;
+    setTrendsError("");
+    apiRequest<DashboardTrends>("/dashboard/trends", {
+      method: "GET",
+      headers: { "X-Branch-Id": activeBranchId },
+    }, accessToken)
+      .then((data) => { if (active) setTrends(data); })
+      .catch((requestError: unknown) => {
+        if (active) {
+          setTrends(null);
+          setTrendsError(requestError instanceof Error ? requestError.message : "Trend reports are unavailable.");
         }
       });
     return () => { active = false; };
@@ -224,6 +256,49 @@ function DashboardContent() {
                 </article>
               </div>
             )}
+          </section>
+        )}
+
+        {trendsError && <p role="status" className="mt-5 text-sm text-slate-500">{trendsError}</p>}
+        {trends && (
+          <section className="mt-8 rounded-2xl border border-slate-200 bg-white p-6">
+            <div className="mb-5">
+              <h2 className="text-lg font-semibold">Six-month growth and attendance</h2>
+              <p className="mt-1 text-sm text-slate-500">Monthly database totals from {new Date(trends.range.from + "T00:00:00Z").toLocaleDateString()} to {new Date(trends.range.to + "T00:00:00Z").toLocaleDateString()}.</p>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[680px] text-left text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
+                    <th className="px-3 py-3 font-medium">Month</th>
+                    <th className="px-3 py-3 text-right font-medium">New members</th>
+                    <th className="px-3 py-3 text-right font-medium">Total members</th>
+                    {trends.attendanceIncluded && <>
+                      <th className="px-3 py-3 text-right font-medium">Services</th>
+                      <th className="px-3 py-3 text-right font-medium">Present</th>
+                      <th className="px-3 py-3 text-right font-medium">Late</th>
+                      <th className="px-3 py-3 text-right font-medium">Absent</th>
+                    </>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {trends.months.map((month) => (
+                    <tr key={month.month} className="border-b border-slate-100 last:border-0">
+                      <td className="px-3 py-3 font-medium">{new Date(month.month + "-01T00:00:00Z").toLocaleDateString(undefined, { month: "short", year: "numeric", timeZone: "UTC" })}</td>
+                      <td className="px-3 py-3 text-right tabular-nums">{month.newMembers.toLocaleString()}</td>
+                      <td className="px-3 py-3 text-right tabular-nums">{month.cumulativeMembers.toLocaleString()}</td>
+                      {trends.attendanceIncluded && <>
+                        <td className="px-3 py-3 text-right tabular-nums">{month.sessions.toLocaleString()}</td>
+                        <td className="px-3 py-3 text-right tabular-nums">{month.present.toLocaleString()}</td>
+                        <td className="px-3 py-3 text-right tabular-nums">{month.late.toLocaleString()}</td>
+                        <td className="px-3 py-3 text-right tabular-nums">{month.absent.toLocaleString()}</td>
+                      </>}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="mt-4 text-xs text-slate-500">Attendance figures count saved attendance records only; unmarked members are not assumed absent. Monthly figures are scoped to the selected branch.</p>
           </section>
         )}
 
