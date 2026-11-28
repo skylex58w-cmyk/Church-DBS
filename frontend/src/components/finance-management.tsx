@@ -32,6 +32,22 @@ type FinanceSummary = {
   transactionCount: number;
 };
 
+type FinanceReport = {
+  from: string;
+  to: string;
+  currency: "NGN";
+  approvedIncomeAmount: string;
+  approvedExpenseAmount: string;
+  netApprovedAmount: string;
+  pendingAmount: string;
+  approvedIncomeCount: number;
+  approvedExpenseCount: number;
+  pendingCount: number;
+  rejectedCount: number;
+  transactionCount: number;
+  categories: Array<{ type: TransactionType; category: string; amount: string; count: number }>;
+};
+
 type TransactionType = Transaction["type"];
 type TransactionStatus = Transaction["status"];
 
@@ -42,6 +58,14 @@ const money = (amount: string | number) => new Intl.NumberFormat("en-NG", {
 export function FinanceManagement({ branchId, accessToken }: { branchId: string; accessToken: string }) {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [summary, setSummary] = useState<FinanceSummary | null>(null);
+  const [reportFrom, setReportFrom] = useState(() => {
+    const now = new Date();
+    return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString().slice(0, 10);
+  });
+  const [reportTo, setReportTo] = useState(() => new Date().toISOString().slice(0, 10));
+  const [report, setReport] = useState<FinanceReport | null>(null);
+  const [reportLoading, setReportLoading] = useState(false);
+  const [reportError, setReportError] = useState("");
   const [type, setType] = useState<TransactionType>("INCOME");
   const [category, setCategory] = useState("");
   const [amount, setAmount] = useState("");
@@ -79,6 +103,63 @@ export function FinanceManagement({ branchId, accessToken }: { branchId: string;
   }, [accessToken, branchId, filterStatus, filterType]);
 
   useEffect(() => { void loadTransactions(); }, [loadTransactions]);
+
+  async function loadReport() {
+    if (!reportFrom || !reportTo || reportFrom > reportTo) {
+      setReportError("Choose a valid date range where the start date is not after the end date.");
+      return;
+    }
+    setReportLoading(true);
+    setReportError("");
+    try {
+      const params = new URLSearchParams({ from: reportFrom, to: reportTo });
+      const data = await apiRequest<FinanceReport>(`/finance/report?${params.toString()}`, {
+        method: "GET", headers,
+      }, accessToken);
+      setReport(data);
+    } catch (e) {
+      setReport(null);
+      setReportError(e instanceof Error ? e.message : "Unable to generate the financial report.");
+    } finally {
+      setReportLoading(false);
+    }
+  }
+
+  function exportReportCsv() {
+    if (!report) return;
+    const safeCell = (value: string | number) => {
+      let text = String(value);
+      if (/^[\\s]*[=+@-]/.test(text)) text = `'${text}`;
+      return `"${text.replace(/"/g, '""')}"`;
+    };
+    const rows: Array<Array<string | number>> = [
+      ["Church DBS financial report"],
+      ["From", report.from],
+      ["To", report.to],
+      ["Currency", report.currency],
+      [],
+      ["Metric", "Amount", "Count"],
+      ["Approved income", report.approvedIncomeAmount, report.approvedIncomeCount],
+      ["Approved expenses", report.approvedExpenseAmount, report.approvedExpenseCount],
+      ["Net approved balance", report.netApprovedAmount, ""],
+      ["Pending amount", report.pendingAmount, report.pendingCount],
+      ["Rejected transactions", "", report.rejectedCount],
+      ["Total transactions", "", report.transactionCount],
+      [],
+      ["Type", "Category", "Approved amount", "Transaction count"],
+      ...report.categories.map((item) => [item.type, item.category, item.amount, item.count]),
+    ];
+    const csv = rows.map((row) => row.map(safeCell).join(",")).join("\r\n");
+    const blob = new Blob(["\\uFEFF", csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `church-finance-report-${report.from}-to-${report.to}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
 
   async function submitTransaction(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -139,6 +220,48 @@ export function FinanceManagement({ branchId, accessToken }: { branchId: string;
         <div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-500">Awaiting approval</p><p className="mt-1 text-xl font-semibold text-amber-700">{summary?.pendingCount ?? "—"}</p><p className="mt-1 text-xs text-slate-400">{summary ? money(summary.pendingAmount) : "Loading total…"}</p></div>
       </div>
       <p className="mt-2 text-xs text-slate-400">{summary ? `Database totals across all ${summary.transactionCount} transactions in this branch · ${summary.rejectedCount} rejected` : "Loading branch financial summary…"}</p>
+
+      <section className="mt-6 rounded-xl border border-slate-200 p-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h3 className="font-semibold">Financial report</h3>
+            <p className="mt-1 text-xs text-slate-500">Approved totals and category breakdown for a selected date range.</p>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="text-xs font-medium text-slate-600">From
+              <input type="date" value={reportFrom} max={reportTo || undefined} onChange={(e) => setReportFrom(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-2 py-2 text-sm" />
+            </label>
+            <label className="text-xs font-medium text-slate-600">To
+              <input type="date" value={reportTo} min={reportFrom || undefined} onChange={(e) => setReportTo(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-2 py-2 text-sm" />
+            </label>
+          </div>
+          <button type="button" disabled={reportLoading} onClick={() => void loadReport()} className="rounded-lg bg-forest px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">{reportLoading ? "Generating…" : "Generate report"}</button>
+        </div>
+        {reportError && <p role="alert" className="mt-3 text-sm text-red-700">{reportError}</p>}
+        {report && (
+          <div className="mt-5">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="rounded-lg bg-slate-50 p-3"><p className="text-xs text-slate-500">Approved income</p><p className="mt-1 font-semibold text-emerald-700">{money(report.approvedIncomeAmount)}</p></div>
+              <div className="rounded-lg bg-slate-50 p-3"><p className="text-xs text-slate-500">Approved expenses</p><p className="mt-1 font-semibold">{money(report.approvedExpenseAmount)}</p></div>
+              <div className="rounded-lg bg-slate-50 p-3"><p className="text-xs text-slate-500">Net approved balance</p><p className="mt-1 font-semibold">{money(report.netApprovedAmount)}</p></div>
+              <div className="rounded-lg bg-slate-50 p-3"><p className="text-xs text-slate-500">Pending approval</p><p className="mt-1 font-semibold">{money(report.pendingAmount)} · {report.pendingCount} entries</p></div>
+            </div>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-slate-500">{report.transactionCount} transactions · {report.rejectedCount} rejected · {report.categories.length} approved categories</p>
+              <button type="button" onClick={exportReportCsv} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold hover:bg-slate-50">Export CSV</button>
+            </div>
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full min-w-[480px] text-left text-sm">
+                <thead><tr className="border-b border-slate-200 text-xs text-slate-500"><th className="px-3 py-2">Type</th><th className="px-3 py-2">Category</th><th className="px-3 py-2 text-right">Approved amount</th><th className="px-3 py-2 text-right">Entries</th></tr></thead>
+                <tbody>
+                  {report.categories.map((item) => <tr key={item.type + item.category} className="border-b border-slate-100 last:border-0"><td className="px-3 py-2">{item.type === "INCOME" ? "Income" : "Expense"}</td><td className="px-3 py-2">{item.category}</td><td className="px-3 py-2 text-right tabular-nums">{money(item.amount)}</td><td className="px-3 py-2 text-right tabular-nums">{item.count}</td></tr>)}
+                  {report.categories.length === 0 && <tr><td colSpan={4} className="px-3 py-6 text-center text-slate-500">No approved transactions in this period.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </section>
 
       <form onSubmit={submitTransaction} className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
         <h3 className="font-semibold">Record a transaction</h3>
