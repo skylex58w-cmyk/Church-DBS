@@ -17,6 +17,7 @@ model User {
   refreshTokens RefreshToken[]
   recordedTransactions FinanceTransaction[] @relation("FinanceRecordedBy")
   approvedTransactions FinanceTransaction[] @relation("FinanceApprovedBy")
+  memberTransfers MemberTransfer[]
 }
 
 model Branch {
@@ -29,6 +30,8 @@ model Branch {
   members         Member[]
   attendanceSessions AttendanceSession[]
   financeTransactions FinanceTransaction[]
+  outgoingMemberTransfers MemberTransfer[] @relation("TransferSourceBranch")
+  incomingMemberTransfers MemberTransfer[] @relation("TransferDestinationBranch")
 }
 
 model Role {
@@ -98,6 +101,8 @@ model Member {
   id             Int      @id @default(autoincrement())
   branch         Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict)
   attendanceRecords AttendanceRecord[]
+  transfersFrom MemberTransfer[] @relation("TransferSourceMember")
+  transfersTo MemberTransfer[] @relation("TransferDestinationMember")
   branchId       Int
   firstName      String
   lastName       String
@@ -173,4 +178,25 @@ model FinanceTransaction {
   @@index([branchId, status, transactionDate])
   @@index([recordedById])
   @@index([approvedById])
+}
+
+
+model MemberTransfer {
+  id                  Int      @id @default(autoincrement())
+  sourceMemberId      Int      @unique
+  destinationMemberId Int      @unique
+  sourceBranchId      Int
+  destinationBranchId Int
+  transferredById     Int
+  reason              String?
+  transferredAt       DateTime @default(now())
+  sourceMember        Member   @relation("TransferSourceMember", fields: [sourceMemberId], references: [id], onDelete: Restrict)
+  destinationMember   Member   @relation("TransferDestinationMember", fields: [destinationMemberId], references: [id], onDelete: Restrict)
+  sourceBranch        Branch   @relation("TransferSourceBranch", fields: [sourceBranchId], references: [id], onDelete: Restrict)
+  destinationBranch   Branch   @relation("TransferDestinationBranch", fields: [destinationBranchId], references: [id], onDelete: Restrict)
+  transferredBy       User     @relation(fields: [transferredById], references: [id], onDelete: Restrict)
+
+  @@index([sourceBranchId, transferredAt])
+  @@index([destinationBranchId, transferredAt])
+  @@index([transferredById, transferredAt])
 }
