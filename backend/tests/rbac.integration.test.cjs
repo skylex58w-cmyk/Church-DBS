@@ -10,6 +10,7 @@ const branchesRouter = require('../dist/branches/branches.controller').default;
 const membersRouter = require('../dist/members/members.controller').default;
 const attendanceRouter = require('../dist/attendance/attendance.controller').default;
 const financeRouter = require('../dist/finance/finance.controller').default;
+const dashboardRouter = require('../dist/dashboard/dashboard.controller').default;
 
 const prisma = new PrismaClient();
 const secret = 'integration-test-secret-that-is-at-least-32-characters';
@@ -129,6 +130,7 @@ before(async () => {
   app.use('/members', membersRouter);
   app.use('/attendance', attendanceRouter);
   app.use('/finance', financeRouter);
+  app.use('/dashboard', dashboardRouter);
   app.get('/branches/:branchId/resource', requirePermission(permissionName), (req, res) => {
     res.json({ success: true, branchId: req.user.branchId });
   });
@@ -264,6 +266,20 @@ describe('requirePermission PostgreSQL integration', () => {
     const body = await response.json();
     assert.equal(body.data[0].memberId, memberInA.id);
     assert.equal(body.data[0].status, 'PRESENT');
+  });
+
+  it('returns branch-scoped dashboard statistics and latest attendance', async () => {
+    const response = await get('/dashboard/summary', tokenFor(branchUser), { 'x-branch-id': String(branchA.id) });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.data.members.total, 1);
+    assert.equal(body.data.members.active, 1);
+    assert.equal(body.data.members.inactive, 0);
+    assert.ok(body.data.members.newThisMonth >= 0);
+    assert.equal(body.data.attendance.latestService.id, attendanceInA.id);
+    assert.equal(body.data.attendance.latestService.totalMarked, 1);
+    assert.equal(body.data.attendance.latestService.present, 1);
+    assert.equal(body.data.attendance.latestService.absent, 0);
   });
 
   it('lists only members belonging to the active branch', async () => {
