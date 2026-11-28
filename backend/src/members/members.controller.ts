@@ -124,7 +124,6 @@ router.post(
   body('email').optional({ nullable: true }).isEmail().normalizeEmail(),
   body('address').optional({ nullable: true }).isString().trim().isLength({ max: 500 }),
   body('maritalStatus').optional({ nullable: true }).isString().trim().isLength({ max: 30 }),
-  body('membershipStatus').optional().isIn(['ACTIVE', 'INACTIVE', 'DECEASED']),
   body('joinedAt').optional({ nullable: true }).isISO8601({ strict: true }),
   async (req: MemberRequest, res) => {
     const errors = validationResult(req);
@@ -220,6 +219,16 @@ router.post(
           where: { id: source.id },
           data: { membershipStatus: 'TRANSFERRED' },
         });
+        await tx.memberStatusChange.create({
+          data: {
+            memberId: source.id,
+            branchId: sourceBranchId,
+            changedById: req.user!.id,
+            previousStatus: source.membershipStatus,
+            newStatus: 'TRANSFERRED',
+            reason: typeof req.body.reason === 'string' && req.body.reason.trim() ? req.body.reason.trim() : 'Branch transfer',
+          },
+        });
         const transfer = await tx.memberTransfer.create({
           data: {
             sourceMemberId: source.id,
@@ -250,6 +259,121 @@ router.post(
     }
   },
 );
+
+
+router.post(
+  '/:memberId/status',
+  requirePermission('members.status.update') as any,
+  body('status').isIn(['ACTIVE', 'INACTIVE', 'DECEASED']),
+  body('reason').optional({ nullable: true }).isString().trim().isLength({ max: 500 }),
+  async (req: MemberRequest, res) => {
+    const errors = validationResult(req);
+    const branchId = activeBranch(req, res);
+    const memberId = positiveId(req.params.memberId);
+    if (branchId === null) return;
+    if (!errors.isEmpty() || memberId === null) {
+      return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Provide a valid status and member ID' } });
+    }
+    try {
+      const result = await prisma.$transaction(async (tx) => {
+        const member = await tx.member.findFirst({
+          where: { id: memberId, branchId },
+          select: { id: true, membershipStatus: true },
+        });
+        if (!member) return { kind: 'NOT_FOUND' as const };
+        if (member.membershipStatus === 'TRANSFERRED') return { kind: 'TRANSFERRED' as const };
+        if (member.membershipStatus === 'DECEASED') return { kind: 'DECEASED' as const };
+        const nextStatus = String(req.body.status);
+        if (nextStatus === member.membershipStatus) return { kind: 'UNCHANGED' as const };
+        const allowed = member.membershipStatus === 'ACTIVE'
+          ? ['INACTIVE', 'DECEASED']
+          : ['ACTIVE', 'DECEASED'];
+        if (!allowed.includes(nextStatus)) return { kind: 'INVALID_TRANSITION' as const };
+        const updated = await tx.member.update({
+          where: { id: member.id },
+          data: { membershipStatus: nextStatus },
+          select: memberSelect,
+        });
+        const audit = await tx.memberStatusChange.create({
+          data: {
+            memberId: member.id,
+            branchId,
+            changedById: req.user!.id,
+            previousStatus: member.membershipStatus,
+            newStatus: nextStatus,
+            reason: typeof req.body.reason === 'string' && req.body.reason.trim() ? req.body.reason.trim() : null,
+          },
+          select: {
+            id: true, previousStatus: true, newStatus: true, reason: true, changedAt: true,
+            changedBy: { select: { id: true, fullName: true, email: true } },
+          },
+        });
+        return { kind: 'SUCCESS' as const, member: updated, audit };
+      });
+      if (result.kind === 'NOT_FOUND') return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Member was not found in this branch' } });
+      if (result.kind === 'TRANSFERRED') return res.status(409).json({ success: false, error: { code: 'MEMBER_TRANSFERRED_READ_ONLY', message: 'Transferred source records cannot change status' } });
+      if (result.kind === 'DECEASED') return res.status(409).json({ success: false, error: { code: 'MEMBER_STATUS_TERMINAL', message: 'A deceased member status cannot be changed' } });
+      if (result.kind === 'UNCHANGED') return res.status(409).json({ success: false, error: { code: 'STATUS_UNCHANGED', message: 'Member already has the requested status' } });
+      if (result.kind === 'INVALID_TRANSITION') return res.status(400).json({ success: false, error: { code: 'INVALID_STATUS_TRANSITION', message: 'The requested membership status transition is not allowed' } });
+      return res.json({ success: true, data: result });
+    } catch (error) {
+      console.error('Member status update failed', error);
+      return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Unable to update member status' } });
+    }
+  },
+);
+
+router.get('/:memberId/status-history', requirePermission('members.view') as any, async (req: MemberRequest, res) => {
+  const branchId = activeBranch(req, res);
+  const memberId = positiveId(req.params.memberId);
+  if (branchId === null) return;
+  if (memberId === null) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Member ID must be a positive integer' } });
+  try {
+    const member = await prisma.member.findFirst({ where: { id: memberId, branchId }, select: { id: true } });
+    if (!member) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Member was not found in this branch' } });
+    const history = await prisma.memberStatusChange.findMany({
+      where: { memberId, branchId },
+      select: {
+        id: true, previousStatus: true, newStatus: true, reason: true, changedAt: true,
+        changedBy: { select: { id: true, fullName: true, email: true } },
+      },
+      orderBy: [{ changedAt: 'desc' }, { id: 'desc' }],
+    });
+    return res.json({ success: true, data: history });
+  } catch (error) {
+    console.error('Member status history failed', error);
+    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Unable to retrieve member status history' } });
+  }
+});
+
+router.get('/transfers/report', requirePermission('members.view') as any, async (req: MemberRequest, res) => {
+  const branchId = activeBranch(req, res);
+  if (branchId === null) return;
+  try {
+    const [outgoing, incoming, records] = await Promise.all([
+      prisma.memberTransfer.count({ where: { sourceBranchId: branchId } }),
+      prisma.memberTransfer.count({ where: { destinationBranchId: branchId } }),
+      prisma.memberTransfer.findMany({
+        where: { OR: [{ sourceBranchId: branchId }, { destinationBranchId: branchId }] },
+        select: {
+          id: true, sourceMemberId: true, destinationMemberId: true, sourceBranchId: true,
+          destinationBranchId: true, reason: true, transferredAt: true,
+          sourceBranch: { select: { id: true, name: true } },
+          destinationBranch: { select: { id: true, name: true } },
+          transferredBy: { select: { id: true, fullName: true, email: true } },
+          sourceMember: { select: { firstName: true, lastName: true } },
+          destinationMember: { select: { firstName: true, lastName: true } },
+        },
+        orderBy: [{ transferredAt: 'desc' }, { id: 'desc' }],
+        take: 200,
+      }),
+    ]);
+    return res.json({ success: true, data: { outgoing, incoming, total: outgoing + incoming, records, generatedAt: new Date().toISOString() } });
+  } catch (error) {
+    console.error('Member transfer report failed', error);
+    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Unable to generate member transfer report' } });
+  }
+});
 
 router.get('/:memberId/transfers', requirePermission('members.view') as any, async (req: MemberRequest, res) => {
   const branchId = activeBranch(req, res);
@@ -303,7 +427,6 @@ router.patch(
   body('email').optional({ nullable: true }).isEmail().normalizeEmail(),
   body('address').optional({ nullable: true }).isString().trim().isLength({ max: 500 }),
   body('maritalStatus').optional({ nullable: true }).isString().trim().isLength({ max: 30 }),
-  body('membershipStatus').optional().isIn(['ACTIVE', 'INACTIVE', 'DECEASED']),
   body('joinedAt').optional({ nullable: true }).isISO8601({ strict: true }),
   async (req: MemberRequest, res) => {
     const errors = validationResult(req);
@@ -313,7 +436,7 @@ router.patch(
     }
     const branchId = activeBranch(req, res);
     if (branchId === null) return;
-    const allowed = ['firstName', 'lastName', 'middleName', 'gender', 'dateOfBirth', 'phone', 'email', 'address', 'maritalStatus', 'membershipStatus', 'joinedAt'];
+    const allowed = ['firstName', 'lastName', 'middleName', 'gender', 'dateOfBirth', 'phone', 'email', 'address', 'maritalStatus', 'joinedAt'];
     const data: Record<string, unknown> = {};
     for (const key of allowed) if (Object.prototype.hasOwnProperty.call(req.body, key)) data[key] = req.body[key];
     if (data.dateOfBirth) data.dateOfBirth = new Date(String(data.dateOfBirth));
