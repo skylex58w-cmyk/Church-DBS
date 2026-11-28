@@ -148,13 +148,13 @@ after(async () => {
   // Remove finance rows before users because recorder/approver relations use RESTRICT.
   if (financeInA) await prisma.financeTransaction.delete({ where: { id: financeInA.id } });
   if (financeInB) await prisma.financeTransaction.delete({ where: { id: financeInB.id } });
+  if (memberInA) await prisma.memberTransfer.deleteMany({ where: { OR: [{ sourceMemberId: memberInA.id }, ...(transferDestinationMember ? [{ destinationMemberId: transferDestinationMember.id }] : [])] } });
   if (globalUser) await prisma.user.delete({ where: { id: globalUser.id } });
   if (branchUser) await prisma.user.delete({ where: { id: branchUser.id } });
   if (targetUser) await prisma.user.delete({ where: { id: targetUser.id } });
   if (otherBranchUser) await prisma.user.delete({ where: { id: otherBranchUser.id } });
   if (attendanceInA) await prisma.attendanceSession.delete({ where: { id: attendanceInA.id } });
   if (attendanceInB) await prisma.attendanceSession.delete({ where: { id: attendanceInB.id } });
-  if (memberInA) await prisma.memberTransfer.deleteMany({ where: { OR: [{ sourceMemberId: memberInA.id }, ...(transferDestinationMember ? [{ destinationMemberId: transferDestinationMember.id }] : [])] } });
   if (transferDestinationMember) await prisma.member.delete({ where: { id: transferDestinationMember.id } });
   if (memberInA) await prisma.member.delete({ where: { id: memberInA.id } });
   if (memberInB) await prisma.member.delete({ where: { id: memberInB.id } });
@@ -557,6 +557,11 @@ describe('requirePermission PostgreSQL integration', () => {
     assert.equal(body.data.length, 1);
     assert.equal(body.data[0].sourceBranch.id, branchA.id);
     assert.equal(body.data[0].destinationBranch.id, branchB.id);
+  });
+
+  it('prevents a branch user from reading transfer history for a member in another branch', async () => {
+    const response = await get(`/members/${memberInB.id}/transfers`, tokenFor(branchUser), { 'x-branch-id': String(branchA.id) });
+    assert.equal(response.status, 404);
   });
 
   it('does not allow a member to be transferred twice', async () => {
