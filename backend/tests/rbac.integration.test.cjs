@@ -282,6 +282,22 @@ describe('requirePermission PostgreSQL integration', () => {
     assert.equal(body.data.attendance.latestService.absent, 0);
   });
 
+  it('returns six-month member growth and attendance trends for the active branch', async () => {
+    const response = await get('/dashboard/trends', tokenFor(branchUser), { 'x-branch-id': String(branchA.id) });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.data.months.length, 6);
+    assert.equal(body.data.attendanceIncluded, true);
+    const currentMonth = new Date().toISOString().slice(0, 7);
+    const current = body.data.months.find((item) => item.month === currentMonth);
+    assert.ok(current);
+    assert.equal(current.newMembers, 1);
+    assert.equal(current.cumulativeMembers, 1);
+    assert.equal(current.sessions, 1);
+    assert.equal(current.present, 1);
+    assert.equal(current.absent, 0);
+  });
+
   it('lists only members belonging to the active branch', async () => {
     const response = await get('/members', tokenFor(branchUser), { 'x-branch-id': String(branchA.id) });
     assert.equal(response.status, 200);
