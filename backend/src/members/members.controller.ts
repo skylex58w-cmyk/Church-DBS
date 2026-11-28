@@ -123,7 +123,133 @@ router.post(
   body('phone').optional({ nullable: true }).isString().trim().isLength({ max: 40 }),
   body('email').optional({ nullable: true }).isEmail().normalizeEmail(),
   body('address').optional({ nullable: true }).isString().trim().isLength({ max: 500 }),
+import { Router, Request } from 'express';
+import { body, validationResult } from 'express-validator';
+import { PrismaClient } from '@prisma/client';
+import { requirePermission } from '../rbac/requirePermission';
+
+const router = Router();
+const prisma = new PrismaClient();
+
+interface MemberRequest extends Request {
+  user?: { id: number; email: string; branchId: number | null; permissions: string[] };
+}
+
+function positiveId(value: unknown): number | null {
+  const id = Number(value);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+function activeBranch(req: MemberRequest, res: any): number | null {
+  if (!req.user) {
+    res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Authenticated user context is missing' } });
+    return null;
+  }
+  if (req.user.branchId === null) {
+    res.status(400).json({ success: false, error: { code: 'BRANCH_CONTEXT_REQUIRED', message: 'Select a branch using X-Branch-Id' } });
+    return null;
+  }
+  return req.user.branchId;
+}
+
+const memberSelect = {
+  id: true, branchId: true, firstName: true, lastName: true, middleName: true,
+  gender: true, dateOfBirth: true, phone: true, email: true, address: true,
+  maritalStatus: true, membershipStatus: true, joinedAt: true, createdAt: true, updatedAt: true,
+};
+
+router.get('/', requirePermission('members.view') as any, async (req: MemberRequest, res) => {
+  const branchId = activeBranch(req, res);
+  if (branchId === null) return;
+  try {
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    const members = await prisma.member.findMany({
+      where: {
+        branchId,
+        ...(search ? { OR: [
+          { firstName: { contains: search, mode: 'insensitive' as const } },
+          { lastName: { contains: search, mode: 'insensitive' as const } },
+          { phone: { contains: search } },
+          { email: { contains: search, mode: 'insensitive' as const } },
+        ] } : {}),
+      },
+      select: memberSelect,
+      orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }, { id: 'asc' }],
+      take: 200,
+    });
+    return res.json({ success: true, data: members });
+  } catch (error) {
+    console.error('Member list failed', error);
+    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Unable to retrieve members' } });
+  }
+});
+
+
+
+router.get('/export', requirePermission('members.view') as any, async (req: MemberRequest, res) => {
+  const branchId = activeBranch(req, res);
+  if (branchId === null) return;
+  try {
+    const members = await prisma.member.findMany({
+      where: { branchId },
+      select: memberSelect,
+      orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }, { id: 'asc' }],
+    });
+    return res.json({ success: true, data: members });
+  } catch (error) {
+    console.error('Member export failed', error);
+    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Unable to export members' } });
+  }
+});
+
+router.get('/report', requirePermission('members.view') as any, async (req: MemberRequest, res) => {
+  const branchId = activeBranch(req, res);
+  if (branchId === null) return;
+  try {
+    const now = new Date();
+    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const [total, grouped, joinedThisMonth] = await Promise.all([
+      prisma.member.count({ where: { branchId } }),
+      prisma.member.groupBy({
+        by: ['membershipStatus'],
+        where: { branchId },
+        _count: { _all: true },
+      }),
+      prisma.member.count({
+        where: { branchId, joinedAt: { gte: monthStart } },
+      }),
+    ]);
+    const counts = new Map(grouped.map((item) => [item.membershipStatus, item._count._all]));
+    const statuses = ['ACTIVE', 'INACTIVE', 'TRANSFERRED', 'DECEASED'] as const;
+    const byStatus = Object.fromEntries(statuses.map((status) => [status, counts.get(status) ?? 0]));
+    return res.json({
+      success: true,
+      data: {
+        total,
+        byStatus,
+        joinedThisMonth,
+        generatedAt: now.toISOString(),
+      },
+    });
+  } catch (error) {
+    console.error('Member report failed', error);
+    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Unable to generate member report' } });
+  }
+});
+
+router.post(
+  '/',
+  requirePermission('members.create') as any,
+  body('firstName').isString().trim().isLength({ min: 1, max: 100 }),
+  body('lastName').isString().trim().isLength({ min: 1, max: 100 }),
+  body('middleName').optional({ nullable: true }).isString().trim().isLength({ max: 100 }),
+  body('gender').optional({ nullable: true }).isString().trim().isLength({ max: 30 }),
+  body('dateOfBirth').optional({ nullable: true }).isISO8601({ strict: true }),
+  body('phone').optional({ nullable: true }).isString().trim().isLength({ max: 40 }),
+  body('email').optional({ nullable: true }).isEmail().normalizeEmail(),
+  body('address').optional({ nullable: true }).isString().trim().isLength({ max: 500 }),
   body('maritalStatus').optional({ nullable: true }).isString().trim().isLength({ max: 30 }),
+  body('membershipStatus').optional().isIn(['ACTIVE', 'INACTIVE', 'DECEASED']),
   body('joinedAt').optional({ nullable: true }).isISO8601({ strict: true }),
   async (req: MemberRequest, res) => {
     const errors = validationResult(req);
