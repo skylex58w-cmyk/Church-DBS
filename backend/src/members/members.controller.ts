@@ -124,7 +124,7 @@ router.post(
   body('email').optional({ nullable: true }).isEmail().normalizeEmail(),
   body('address').optional({ nullable: true }).isString().trim().isLength({ max: 500 }),
   body('maritalStatus').optional({ nullable: true }).isString().trim().isLength({ max: 30 }),
-  body('membershipStatus').optional().isIn(['ACTIVE', 'INACTIVE', 'TRANSFERRED', 'DECEASED']),
+  body('membershipStatus').optional().isIn(['ACTIVE', 'INACTIVE', 'DECEASED']),
   body('joinedAt').optional({ nullable: true }).isISO8601({ strict: true }),
   async (req: MemberRequest, res) => {
     const errors = validationResult(req);
@@ -319,8 +319,11 @@ router.patch(
     if (data.dateOfBirth) data.dateOfBirth = new Date(String(data.dateOfBirth));
     if (data.joinedAt) data.joinedAt = new Date(String(data.joinedAt));
     try {
-      const existing = await prisma.member.findFirst({ where: { id: memberId, branchId }, select: { id: true } });
+      const existing = await prisma.member.findFirst({ where: { id: memberId, branchId }, select: { id: true, membershipStatus: true } });
       if (!existing) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Member was not found in this branch' } });
+      if (existing.membershipStatus === 'TRANSFERRED') {
+        return res.status(409).json({ success: false, error: { code: 'MEMBER_TRANSFERRED_READ_ONLY', message: 'Transferred source records are read-only; update the member record in the destination branch' } });
+      }
       const member = await prisma.member.update({ where: { id: memberId }, data, select: memberSelect });
       return res.json({ success: true, data: member });
     } catch (error) {
