@@ -528,6 +528,17 @@ describe('requirePermission PostgreSQL integration', () => {
     assert.equal(unchanged.membershipStatus, 'ACTIVE');
   });
 
+  it('does not allow membership status to be manually set to transferred', async () => {
+    const response = await fetch(`${baseUrl}/members/${memberInA.id}`, {
+      method: 'PATCH',
+      headers: { authorization: `Bearer ${tokenFor(globalUser)}`, 'x-branch-id': String(branchA.id), 'content-type': 'application/json' },
+      body: JSON.stringify({ membershipStatus: 'TRANSFERRED' }),
+    });
+    assert.equal(response.status, 400);
+    const unchanged = await prisma.member.findUnique({ where: { id: memberInA.id } });
+    assert.equal(unchanged.membershipStatus, 'ACTIVE');
+  });
+
   it('transfers a member transactionally and records the source and destination', async () => {
     const response = await fetch(`${baseUrl}/members/${memberInA.id}/transfer`, {
       method: 'POST',
