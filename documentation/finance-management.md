@@ -22,3 +22,10 @@ All endpoints require a bearer access token and an active branch selected with `
 - Amounts use PostgreSQL `DECIMAL(12,2)`; the API accepts positive values with at most two decimal places.
 
 The current API records NGN transactions only. It does not yet implement account reconciliation, budgets, cashbook exports, or financial reporting.
+
+
+## Financial summary
+
+- `GET /finance/summary` — returns database-aggregated totals for the active branch: approved income, approved expenses, net approved balance, pending amount/count, rejected count, and total transaction count.
+- The summary is not limited by the 200-row transaction-history display limit.
+- Amounts are returned as fixed two-decimal strings to preserve decimal precision. All aggregate queries are scoped to the active branch.
