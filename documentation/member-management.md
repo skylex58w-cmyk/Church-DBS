@@ -12,10 +12,13 @@ All endpoints are mounted under `/api/v1/members` and require a bearer access to
 | --- | --- | --- | --- |
 | GET | `/` | `members.view` | List up to 200 members in the active branch; optional `search` |
 | GET | `/report` | `members.view` | Return branch-scoped membership totals, status breakdown, and members who joined this month |
+| GET | `/transfers/report` | `members.view` | Return incoming/outgoing transfer totals and up to 200 branch-related transfer audit records |
+| POST | `/:memberId/status` | `members.status.update` | Change membership status through the audited status workflow |
+| GET | `/:memberId/status-history` | `members.view` | Read the member's immutable status-change history |
 | GET | `/export` | `members.view` | Return all member records in the active branch for CSV export |
 | GET | `/:memberId` | `members.view` | Read one member profile in the active branch |
 | POST | `/` | `members.create` | Create a member in the active branch |
-| PATCH | `/:memberId` | `members.update` | Update an existing member in the active branch |\n| POST | `/:memberId/transfer` | `members.transfer` | Transfer a member to another authorized branch |\n| GET | `/:memberId/transfers` | `members.view` | Read transfer history for a member record in the active branch |
+| PATCH | `/:memberId` | `members.update` | Update profile fields; status changes are rejected here and must use the dedicated status workflow |\n| POST | `/:memberId/transfer` | `members.transfer` | Transfer a member to another authorized branch |\n| GET | `/:memberId/transfers` | `members.view` | Read transfer history for a member record in the active branch |
 
 The server assigns the branch from the authenticated request context. A submitted `branchId` in a create payload is ignored. Read and update queries include both member ID and active branch ID; a record in another branch is reported as not found. This avoids exposing whether an out-of-scope member ID exists.
 
@@ -23,11 +26,17 @@ The server assigns the branch from the authenticated request context. A submitte
 
 `GET /report` aggregates records directly in PostgreSQL for the active branch. It returns the total member count, counts for `ACTIVE`, `INACTIVE`, `TRANSFERRED`, and `DECEASED` (including zero-count statuses), and the number of members whose `joinedAt` date falls in the current UTC calendar month. The report does not rely on the 200-record directory response, so totals remain accurate for larger branches. The frontend displays these totals and provides a CSV export that retrieves all records from `/export`; the export is branch-scoped and uses the same member field selection as the directory. The directory also provides a profile view that retrieves the selected record from `GET /:memberId`, rather than relying only on the limited list response.
 
+## Status lifecycle and audit history
+
+Membership status cannot be changed through the general profile `PATCH` endpoint. Use `POST /:memberId/status` with `status` (`ACTIVE`, `INACTIVE`, or `DECEASED`) and an optional reason. Only `ACTIVE` ↔ `INACTIVE`, and either of those statuses → `DECEASED`, are allowed. `DECEASED` and `TRANSFERRED` are terminal source-record states. Each successful status change is written transactionally to `MemberStatusChange` with the previous/new status, branch, actor, reason, and timestamp. Transfer operations also write a `TRANSFERRED` status event in the same transaction as the member clone and transfer audit. The migration backfills existing transfer events with `previousStatus: UNKNOWN` because the prior status was not retained in the original transfer table; it does not invent a historical value.
+
+`GET /:memberId/status-history` is scoped to the active branch. `GET /transfers/report` returns incoming/outgoing counts and up to 200 recent transfer events involving the active branch. It does not disclose transfers unrelated to that branch.
+
 ## Permission setup
-The permissions `members.view`, `members.create`, and `members.update` are part of the seeded permission catalogue. They must be granted to the relevant role at the appropriate global or branch scope. A branch administrator cannot gain access to another branch by changing the client-supplied header because RBAC validates that scope against the user's assignments and grants.
+The permissions `members.view`, `members.create`, `members.update`, `members.transfer`, and `members.status.update` are part of the seeded permission catalogue. They must be granted to the relevant role at the appropriate global or branch scope. A branch administrator cannot gain access to another branch by changing the client-supplied header because RBAC validates that scope against the user's assignments and grants.
 
 ## Migration
-Apply the migration with `npm run prisma:migrate:deploy` from `backend`. The migrations create the `Member` and `MemberTransfer` tables and their branch/member/user foreign keys. Back up an existing production database before applying migrations.
+Apply the migration with `npm run prisma:migrate:deploy` from `backend`. The migrations create the `Member`, `MemberTransfer`, and `MemberStatusChange` tables and their branch/member/user foreign keys. Back up an existing production database before applying migrations.
 
 ## Current scope
 This stage does not yet implement member deletion, households/families, or pastoral notes. Attendance and membership status changes are handled through their respective workflows. Sensitive pastoral records should not be stored in the general member profile.
