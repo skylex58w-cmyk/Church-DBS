@@ -30,4 +30,4 @@ The permissions `members.view`, `members.create`, and `members.update` are part 
 Apply the migration with `npm run prisma:migrate:deploy` from `backend`. The migrations create the `Member` and `MemberTransfer` tables and their branch/member/user foreign keys. Back up an existing production database before applying migrations.
 
 ## Current scope
-This stage does not yet implement member deletion, households/families, or pastoral notes. Attendance and membership status changes are handled through their respective workflows. Sensitive pastoral records should not be stored in the general member profile. Sensitive pastoral records should not be stored in the general member profile.
+This stage does not yet implement member deletion, households/families, or pastoral notes. Attendance and membership status changes are handled through their respective workflows. Sensitive pastoral records should not be stored in the general member profile.
