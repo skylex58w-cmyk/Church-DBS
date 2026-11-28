@@ -98,9 +98,14 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
 
   useEffect(() => {
     let cancelled = false;
+    setTransferBranches([]);
+    apiRequest<Branch[]>("/branches", { method: "GET" }, accessToken)
+      .then((data) => { if (!cancelled) setTransferBranches(data); })
+      .catch(() => { if (!cancelled) setTransferBranches([]); });
     async function loadReport() {
       setReport(null);
       setProfile(null);
+      setTransferHistory([]);
       try {
         const data = await apiRequest<MemberReport>("/members/report", {
           method: "GET", headers: branchHeaders,
@@ -122,7 +127,11 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
       const data = await apiRequest<Member>(`/members/${memberId}`, {
         method: "GET", headers: branchHeaders,
       }, accessToken);
-      setProfile(data);\n      const history = await apiRequest<TransferHistory[]>(`/members/${memberId}/transfers`, { method: "GET", headers: branchHeaders }, accessToken);\n      setTransferHistory(history);
+      setProfile(data);
+      const history = await apiRequest<TransferHistory[]>(`/members/${memberId}/transfers`, {
+        method: "GET", headers: branchHeaders,
+      }, accessToken);
+      setTransferHistory(history);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to load member profile.");
     } finally {
@@ -377,6 +386,20 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
               <div><dt className="text-xs text-slate-500">Date joined</dt><dd>{profile.joinedAt ? profile.joinedAt.slice(0, 10) : "—"}</dd></div>
               <div className="sm:col-span-2 lg:col-span-3"><dt className="text-xs text-slate-500">Address</dt><dd>{profile.address || "—"}</dd></div>
             </dl>
+          )}
+          {profile && transferHistory.length > 0 && (
+            <div className="mt-5 border-t border-slate-200 pt-4">
+              <h4 className="text-sm font-semibold">Branch transfer history</h4>
+              <ol className="mt-2 space-y-2 text-sm">
+                {transferHistory.map((item) => (
+                  <li key={item.id} className="rounded-lg bg-white p-3">
+                    <p className="font-medium">{item.sourceBranch.name} → {item.destinationBranch.name}</p>
+                    <p className="mt-1 text-xs text-slate-500">{new Date(item.transferredAt).toLocaleString()} · By {item.transferredBy.fullName || item.transferredBy.email}</p>
+                    {item.reason && <p className="mt-1 text-xs text-slate-600">Reason: {item.reason}</p>}
+                  </li>
+                ))}
+              </ol>
+            </div>
           )}
         </section>
       )}
