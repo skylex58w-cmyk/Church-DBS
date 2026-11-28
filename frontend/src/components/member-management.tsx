@@ -52,6 +52,8 @@ const statusLabel: Record<Member["membershipStatus"], string> = {
 export function MemberManagement({ branchId, accessToken }: { branchId: string; accessToken: string }) {
   const [members, setMembers] = useState<Member[]>([]);
   const [report, setReport] = useState<MemberReport | null>(null);
+  const [profile, setProfile] = useState<Member | null>(null);
+  const [profileLoading, setProfileLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [search, setSearch] = useState("");
   const [form, setForm] = useState<MemberForm>(emptyForm);
@@ -100,6 +102,22 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
     void loadReport();
     return () => { cancelled = true; };
   }, [accessToken, branchId]);
+
+  async function viewProfile(memberId: number) {
+    setProfileLoading(true);
+    setProfile(null);
+    setError("");
+    try {
+      const data = await apiRequest<Member>(`/members/${memberId}`, {
+        method: "GET", headers: branchHeaders,
+      }, accessToken);
+      setProfile(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to load member profile.");
+    } finally {
+      setProfileLoading(false);
+    }
+  }
 
   function startCreate() {
     setEditingId(null);
@@ -303,11 +321,33 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
         </form>
       )}
 
+      {(profileLoading || profile) && (
+        <section aria-live="polite" className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="font-semibold">Member profile</h3>
+            <button type="button" onClick={() => setProfile(null)} className="text-sm text-slate-500 hover:text-slate-800">Close</button>
+          </div>
+          {profileLoading ? <p className="mt-3 text-sm text-slate-500">Loading profile…</p> : profile && (
+            <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+              <div><dt className="text-xs text-slate-500">Full name</dt><dd className="font-medium">{profile.firstName} {profile.middleName ? `${profile.middleName} ` : ""}{profile.lastName}</dd></div>
+              <div><dt className="text-xs text-slate-500">Membership status</dt><dd>{statusLabel[profile.membershipStatus]}</dd></div>
+              <div><dt className="text-xs text-slate-500">Phone</dt><dd>{profile.phone || "—"}</dd></div>
+              <div><dt className="text-xs text-slate-500">Email</dt><dd>{profile.email || "—"}</dd></div>
+              <div><dt className="text-xs text-slate-500">Gender</dt><dd>{profile.gender || "—"}</dd></div>
+              <div><dt className="text-xs text-slate-500">Date of birth</dt><dd>{profile.dateOfBirth ? profile.dateOfBirth.slice(0, 10) : "—"}</dd></div>
+              <div><dt className="text-xs text-slate-500">Marital status</dt><dd>{profile.maritalStatus || "—"}</dd></div>
+              <div><dt className="text-xs text-slate-500">Date joined</dt><dd>{profile.joinedAt ? profile.joinedAt.slice(0, 10) : "—"}</dd></div>
+              <div className="sm:col-span-2 lg:col-span-3"><dt className="text-xs text-slate-500">Address</dt><dd>{profile.address || "—"}</dd></div>
+            </dl>
+          )}
+        </section>
+      )}
+
       <div className="mt-5 overflow-x-auto">
         <table className="w-full min-w-[620px] text-left text-sm">
           <thead><tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
             <th className="px-3 py-3 font-semibold">Member</th><th className="px-3 py-3 font-semibold">Contact</th>
-            <th className="px-3 py-3 font-semibold">Status</th><th className="px-3 py-3 text-right font-semibold">Action</th>
+            <th className="px-3 py-3 font-semibold">Status</th><th className="px-3 py-3 text-right font-semibold">Actions</th>
           </tr></thead>
           <tbody>
             {members.map((member) => (
@@ -315,7 +355,7 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
                 <td className="px-3 py-3"><p className="font-medium">{member.firstName} {member.middleName ? member.middleName + " " : ""}{member.lastName}</p><p className="mt-1 text-xs text-slate-400">Member #{member.id}</p></td>
                 <td className="px-3 py-3 text-slate-600">{member.phone || member.email || "—"}{member.phone && member.email ? <p className="mt-1 text-xs text-slate-400">{member.email}</p> : null}</td>
                 <td className="px-3 py-3"><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium">{statusLabel[member.membershipStatus]}</span></td>
-                <td className="px-3 py-3 text-right"><button type="button" onClick={() => startEdit(member)} className="font-medium text-forest hover:underline">Edit</button></td>
+                <td className="px-3 py-3 text-right"><div className="flex justify-end gap-3"><button type="button" onClick={() => void viewProfile(member.id)} className="font-medium text-slate-700 hover:underline">View</button><button type="button" onClick={() => startEdit(member)} className="font-medium text-forest hover:underline">Edit</button></div></td>
               </tr>
             ))}
             {!loading && members.length === 0 && <tr><td colSpan={4} className="px-3 py-10 text-center text-slate-500">No members found in this branch.</td></tr>}
