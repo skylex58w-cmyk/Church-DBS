@@ -11,6 +11,17 @@ import { FinanceManagement } from "@/components/finance-management";
 
 type Branch = { id: number; name: string; code: string | null; createdAt: string };
 
+type DashboardSummary = {
+  members: { total: number; active: number; inactive: number; newThisMonth: number };
+  attendance?: {
+    sessionsThisMonth: number;
+    latestService: null | {
+      id: number; title: string; serviceDate: string; totalMarked: number;
+      present: number; late: number; absent: number; excused: number;
+    };
+  };
+};
+
 type CurrentUser = {
   id: number;
   email: string;
@@ -29,6 +40,29 @@ function DashboardContent() {
   const [branches, setBranches] = useState<Branch[]>([]);
   const [activeBranchId, setActiveBranchId] = useState("");
   const [branchError, setBranchError] = useState("");
+  const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [summaryError, setSummaryError] = useState("");
+
+  useEffect(() => {
+    if (!accessToken || !activeBranchId) {
+      setSummary(null);
+      return;
+    }
+    let active = true;
+    setSummaryError("");
+    apiRequest<DashboardSummary>("/dashboard/summary", {
+      method: "GET",
+      headers: { "X-Branch-Id": activeBranchId },
+    }, accessToken)
+      .then((data) => { if (active) setSummary(data); })
+      .catch((requestError: unknown) => {
+        if (active) {
+          setSummary(null);
+          setSummaryError(requestError instanceof Error ? requestError.message : "Dashboard statistics are unavailable.");
+        }
+      });
+    return () => { active = false; };
+  }, [accessToken, activeBranchId]);
 
   useEffect(() => {
     if (!accessToken) return;
@@ -139,6 +173,59 @@ function DashboardContent() {
           </section>
         )}
         {branchError && <p role="status" className="mt-4 text-sm text-slate-500">{branchError}</p>}
+
+        {summaryError && <p role="status" className="mt-4 text-sm text-slate-500">{summaryError}</p>}
+        {summary && (
+          <section className="mt-8">
+            <div className="mb-4">
+              <h2 className="text-lg font-semibold">Branch overview</h2>
+              <p className="mt-1 text-sm text-slate-500">Live totals from the selected branch database.</p>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              {[
+                { label: "Total members", value: summary.members.total },
+                { label: "Active members", value: summary.members.active },
+                { label: "Inactive members", value: summary.members.inactive },
+                { label: "New members this month", value: summary.members.newThisMonth },
+              ].map((item) => (
+                <article key={item.label} className="rounded-2xl border border-slate-200 bg-white p-5">
+                  <p className="text-sm text-slate-500">{item.label}</p>
+                  <p className="mt-2 text-3xl font-semibold tabular-nums">{item.value.toLocaleString()}</p>
+                </article>
+              ))}
+            </div>
+            {summary.attendance && (
+              <div className="mt-4 grid gap-4 lg:grid-cols-[1fr_2fr]">
+                <article className="rounded-2xl border border-slate-200 bg-white p-5">
+                  <p className="text-sm text-slate-500">Attendance sessions this month</p>
+                  <p className="mt-2 text-3xl font-semibold tabular-nums">{summary.attendance.sessionsThisMonth.toLocaleString()}</p>
+                </article>
+                <article className="rounded-2xl border border-slate-200 bg-white p-5">
+                  <p className="text-sm font-semibold">Latest service attendance</p>
+                  {summary.attendance.latestService ? (
+                    <>
+                      <p className="mt-2 font-medium">{summary.attendance.latestService.title}</p>
+                      <p className="mt-1 text-xs text-slate-500">{new Date(summary.attendance.latestService.serviceDate).toLocaleDateString()} · {summary.attendance.latestService.totalMarked} marked</p>
+                      <div className="mt-4 grid grid-cols-4 gap-2 text-center">
+                        {[
+                          { label: "Present", value: summary.attendance.latestService.present },
+                          { label: "Late", value: summary.attendance.latestService.late },
+                          { label: "Absent", value: summary.attendance.latestService.absent },
+                          { label: "Excused", value: summary.attendance.latestService.excused },
+                        ].map((item) => (
+                          <div key={item.label} className="rounded-lg bg-slate-50 p-2">
+                            <p className="text-lg font-semibold tabular-nums">{item.value}</p>
+                            <p className="text-xs text-slate-500">{item.label}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  ) : <p className="mt-2 text-sm text-slate-500">No attendance sessions have been recorded.</p>}
+                </article>
+              </div>
+            )}
+          </section>
+        )}
 
         <div className="mt-8 grid gap-5 md:grid-cols-2">
           <section className="rounded-2xl border border-slate-200 bg-white p-6">
