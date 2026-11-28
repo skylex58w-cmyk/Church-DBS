@@ -60,6 +60,23 @@ router.get('/', requirePermission('members.view') as any, async (req: MemberRequ
 });
 
 
+
+router.get('/export', requirePermission('members.view') as any, async (req: MemberRequest, res) => {
+  const branchId = activeBranch(req, res);
+  if (branchId === null) return;
+  try {
+    const members = await prisma.member.findMany({
+      where: { branchId },
+      select: memberSelect,
+      orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }, { id: 'asc' }],
+    });
+    return res.json({ success: true, data: members });
+  } catch (error) {
+    console.error('Member export failed', error);
+    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Unable to export members' } });
+  }
+});
+
 router.get('/report', requirePermission('members.view') as any, async (req: MemberRequest, res) => {
   const branchId = activeBranch(req, res);
   if (branchId === null) return;
