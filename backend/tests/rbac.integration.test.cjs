@@ -23,7 +23,7 @@ const permissionName = `test.read.${suffix}`;
 const manageRolesPermissionName = 'roles.manage';
 const manageUsersPermissionName = 'users.manage';
 const viewBranchesPermissionName = 'branches.view';
-const memberPermissionNames = ['members.view', 'members.create', 'members.update'];
+const memberPermissionNames = ['members.view', 'members.create', 'members.update', 'members.transfer'];
 const attendancePermissionNames = ['attendance.view', 'attendance.create', 'attendance.update'];
 const financePermissionNames = ['finance.record', 'finance.approve'];
 let financePermissions = [];
@@ -35,6 +35,7 @@ let attendanceInB;
 let memberPermissions = [];
 let memberInA;
 let memberInB;
+let transferDestinationMember;
 let targetUser;
 let otherBranchUser;
 let assignableRole;
@@ -153,6 +154,8 @@ after(async () => {
   if (otherBranchUser) await prisma.user.delete({ where: { id: otherBranchUser.id } });
   if (attendanceInA) await prisma.attendanceSession.delete({ where: { id: attendanceInA.id } });
   if (attendanceInB) await prisma.attendanceSession.delete({ where: { id: attendanceInB.id } });
+  if (memberInA) await prisma.memberTransfer.deleteMany({ where: { OR: [{ sourceMemberId: memberInA.id }, ...(transferDestinationMember ? [{ destinationMemberId: transferDestinationMember.id }] : [])] } });
+  if (transferDestinationMember) await prisma.member.delete({ where: { id: transferDestinationMember.id } });
   if (memberInA) await prisma.member.delete({ where: { id: memberInA.id } });
   if (memberInB) await prisma.member.delete({ where: { id: memberInB.id } });
   if (assignableRole) await prisma.role.delete({ where: { id: assignableRole.id } });
@@ -511,6 +514,58 @@ describe('requirePermission PostgreSQL integration', () => {
       body: JSON.stringify({ roleId: assignableRole.id, branchId: branchB.id }),
     });
     assert.equal(response.status, 403);
+  });
+
+
+  it('requires transfer permission in the destination branch', async () => {
+    const response = await fetch(`${baseUrl}/members/${memberInA.id}/transfer`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${tokenFor(branchUser)}`, 'x-branch-id': String(branchA.id), 'content-type': 'application/json' },
+      body: JSON.stringify({ destinationBranchId: branchB.id, reason: 'Relocation' }),
+    });
+    assert.equal(response.status, 403);
+    const unchanged = await prisma.member.findUnique({ where: { id: memberInA.id } });
+    assert.equal(unchanged.membershipStatus, 'ACTIVE');
+  });
+
+  it('transfers a member transactionally and records the source and destination', async () => {
+    const response = await fetch(`${baseUrl}/members/${memberInA.id}/transfer`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${tokenFor(globalUser)}`, 'x-branch-id': String(branchA.id), 'content-type': 'application/json' },
+      body: JSON.stringify({ destinationBranchId: branchB.id, reason: 'Family relocation' }),
+    });
+    assert.equal(response.status, 201);
+    const body = await response.json();
+    assert.equal(body.data.kind, 'SUCCESS');
+    assert.equal(body.data.transfer.sourceBranchId, branchA.id);
+    assert.equal(body.data.transfer.destinationBranchId, branchB.id);
+    assert.equal(body.data.transfer.reason, 'Family relocation');
+    assert.equal(body.data.transfer.transferredBy.id, globalUser.id);
+    transferDestinationMember = body.data.destinationMember;
+    assert.equal(transferDestinationMember.branchId, branchB.id);
+    assert.equal(transferDestinationMember.membershipStatus, 'ACTIVE');
+    const source = await prisma.member.findUnique({ where: { id: memberInA.id } });
+    assert.equal(source.membershipStatus, 'TRANSFERRED');
+    const audit = await prisma.memberTransfer.findUnique({ where: { sourceMemberId: memberInA.id } });
+    assert.equal(audit.destinationMemberId, transferDestinationMember.id);
+  });
+
+  it('returns transfer history only through a member in the active branch', async () => {
+    const response = await get(`/members/${memberInA.id}/transfers`, tokenFor(branchUser), { 'x-branch-id': String(branchA.id) });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.data.length, 1);
+    assert.equal(body.data[0].sourceBranch.id, branchA.id);
+    assert.equal(body.data[0].destinationBranch.id, branchB.id);
+  });
+
+  it('does not allow a member to be transferred twice', async () => {
+    const response = await fetch(`${baseUrl}/members/${memberInA.id}/transfer`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${tokenFor(globalUser)}`, 'x-branch-id': String(branchA.id), 'content-type': 'application/json' },
+      body: JSON.stringify({ destinationBranchId: branchB.id }),
+    });
+    assert.equal(response.status, 409);
   });
 
   it('allows revoking an assignment at the same branch scope', async () => {
