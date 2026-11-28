@@ -90,6 +90,7 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
     let cancelled = false;
     async function loadReport() {
       setReport(null);
+      setProfile(null);
       try {
         const data = await apiRequest<MemberReport>("/members/report", {
           method: "GET", headers: branchHeaders,
