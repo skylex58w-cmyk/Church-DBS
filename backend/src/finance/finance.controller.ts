@@ -147,6 +147,83 @@ router.get('/summary', requirePermission('finance.record') as any, async (req: F
     return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Unable to retrieve financial summary' } });
   }
 });
+
+router.get('/report', requirePermission('finance.record') as any, async (req: FinanceRequest, res) => {
+  const branchId = activeBranch(req, res);
+  if (branchId === null) return;
+
+  const from = typeof req.query.from === 'string' ? req.query.from : '';
+  const to = typeof req.query.to === 'string' ? req.query.to : '';
+  const validDate = (value: string) => {
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false;
+    const parsed = new Date(`${value}T00:00:00.000Z`);
+    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+  };
+  if (!validDate(from) || !validDate(to) || from > to) {
+    return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Provide valid from and to dates in YYYY-MM-DD format, with from not later than to' } });
+  }
+  const startDate = new Date(`${from}T00:00:00.000Z`);
+  const endExclusive = new Date(`${to}T00:00:00.000Z`);
+  endExclusive.setUTCDate(endExclusive.getUTCDate() + 1);
+
+  try {
+    const dateScope = { branchId, transactionDate: { gte: startDate, lt: endExclusive } };
+    const [income, expense, pending, rejectedCount, transactionCount, categoryRows] = await Promise.all([
+      prisma.financeTransaction.aggregate({
+        where: { ...dateScope, type: 'INCOME', status: 'APPROVED' },
+        _sum: { amount: true }, _count: { _all: true },
+      }),
+      prisma.financeTransaction.aggregate({
+        where: { ...dateScope, type: 'EXPENSE', status: 'APPROVED' },
+        _sum: { amount: true }, _count: { _all: true },
+      }),
+      prisma.financeTransaction.aggregate({
+        where: { ...dateScope, status: 'PENDING' },
+        _sum: { amount: true }, _count: { _all: true },
+      }),
+      prisma.financeTransaction.count({ where: { ...dateScope, status: 'REJECTED' } }),
+      prisma.financeTransaction.count({ where: dateScope }),
+      prisma.financeTransaction.groupBy({
+        by: ['type', 'category'],
+        where: { ...dateScope, status: 'APPROVED' },
+        _sum: { amount: true },
+        _count: { _all: true },
+        orderBy: [{ type: 'asc' }, { category: 'asc' }],
+      }),
+    ]);
+
+    const incomeAmount = income._sum.amount ?? new Prisma.Decimal(0);
+    const expenseAmount = expense._sum.amount ?? new Prisma.Decimal(0);
+    const pendingAmount = pending._sum.amount ?? new Prisma.Decimal(0);
+    return res.json({
+      success: true,
+      data: {
+        from,
+        to,
+        currency: 'NGN',
+        approvedIncomeAmount: incomeAmount.toFixed(2),
+        approvedExpenseAmount: expenseAmount.toFixed(2),
+        netApprovedAmount: incomeAmount.minus(expenseAmount).toFixed(2),
+        pendingAmount: pendingAmount.toFixed(2),
+        approvedIncomeCount: income._count._all,
+        approvedExpenseCount: expense._count._all,
+        pendingCount: pending._count._all,
+        rejectedCount,
+        transactionCount,
+        categories: categoryRows.map((row) => ({
+          type: row.type,
+          category: row.category,
+          amount: (row._sum.amount ?? new Prisma.Decimal(0)).toFixed(2),
+          count: row._count._all,
+        })),
+      },
+    });
+  } catch (error) {
+    console.error('Finance report failed', error);
+    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Unable to generate financial report' } });
+  }
+});
+
 router.get('/:transactionId', requirePermission('finance.record') as any, async (req: FinanceRequest, res) => {
   const branchId = activeBranch(req, res);
   const transactionId = positiveId(req.params.transactionId);
