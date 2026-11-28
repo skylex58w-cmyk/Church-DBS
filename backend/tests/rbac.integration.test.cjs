@@ -23,7 +23,7 @@ const permissionName = `test.read.${suffix}`;
 const manageRolesPermissionName = 'roles.manage';
 const manageUsersPermissionName = 'users.manage';
 const viewBranchesPermissionName = 'branches.view';
-const memberPermissionNames = ['members.view', 'members.create', 'members.update', 'members.transfer'];
+const memberPermissionNames = ['members.view', 'members.create', 'members.update', 'members.transfer', 'members.status.update'];
 const attendancePermissionNames = ['attendance.view', 'attendance.create', 'attendance.update'];
 const financePermissionNames = ['finance.record', 'finance.approve'];
 let financePermissions = [];
@@ -148,6 +148,7 @@ after(async () => {
   // Remove finance rows before users because recorder/approver relations use RESTRICT.
   if (financeInA) await prisma.financeTransaction.delete({ where: { id: financeInA.id } });
   if (financeInB) await prisma.financeTransaction.delete({ where: { id: financeInB.id } });
+  if (memberInA || memberInB) await prisma.memberStatusChange.deleteMany({ where: { memberId: { in: [memberInA?.id, memberInB?.id].filter(Boolean) } } });
   if (memberInA) await prisma.memberTransfer.deleteMany({ where: { OR: [{ sourceMemberId: memberInA.id }, ...(transferDestinationMember ? [{ destinationMemberId: transferDestinationMember.id }] : [])] } });
   if (globalUser) await prisma.user.delete({ where: { id: globalUser.id } });
   if (branchUser) await prisma.user.delete({ where: { id: branchUser.id } });
@@ -517,6 +518,46 @@ describe('requirePermission PostgreSQL integration', () => {
   });
 
 
+
+  it('changes member status through the audited endpoint and exposes status history only in its branch', async () => {
+    const inactive = await fetch(`${baseUrl}/members/${memberInB.id}/status`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${tokenFor(globalUser)}`, 'x-branch-id': String(branchB.id), 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'INACTIVE', reason: 'Temporarily relocated' }),
+    });
+    assert.equal(inactive.status, 200);
+    const inactiveBody = await inactive.json();
+    assert.equal(inactiveBody.data.member.membershipStatus, 'INACTIVE');
+    assert.equal(inactiveBody.data.audit.previousStatus, 'ACTIVE');
+    assert.equal(inactiveBody.data.audit.newStatus, 'INACTIVE');
+
+    const active = await fetch(`${baseUrl}/members/${memberInB.id}/status`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${tokenFor(globalUser)}`, 'x-branch-id': String(branchB.id), 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'ACTIVE', reason: 'Returned to fellowship' }),
+    });
+    assert.equal(active.status, 200);
+    const history = await get(`/members/${memberInB.id}/status-history`, tokenFor(globalUser), { 'x-branch-id': String(branchB.id) });
+    assert.equal(history.status, 200);
+    const historyBody = await history.json();
+    assert.equal(historyBody.data.length, 2);
+    assert.equal(historyBody.data[0].previousStatus, 'INACTIVE');
+    assert.equal(historyBody.data[0].newStatus, 'ACTIVE');
+    const outOfScope = await get(`/members/${memberInB.id}/status-history`, tokenFor(branchUser), { 'x-branch-id': String(branchA.id) });
+    assert.equal(outOfScope.status, 404);
+  });
+
+  it('does not permit generic member updates to bypass status auditing', async () => {
+    const response = await fetch(`${baseUrl}/members/${memberInB.id}`, {
+      method: 'PATCH',
+      headers: { authorization: `Bearer ${tokenFor(globalUser)}`, 'x-branch-id': String(branchB.id), 'content-type': 'application/json' },
+      body: JSON.stringify({ membershipStatus: 'DECEASED' }),
+    });
+    assert.equal(response.status, 400);
+    const unchanged = await prisma.member.findUnique({ where: { id: memberInB.id } });
+    assert.equal(unchanged.membershipStatus, 'ACTIVE');
+  });
+
   it('requires transfer permission in the destination branch', async () => {
     const response = await fetch(`${baseUrl}/members/${memberInA.id}/transfer`, {
       method: 'POST',
@@ -559,6 +600,9 @@ describe('requirePermission PostgreSQL integration', () => {
     assert.equal(source.membershipStatus, 'TRANSFERRED');
     const audit = await prisma.memberTransfer.findUnique({ where: { sourceMemberId: memberInA.id } });
     assert.equal(audit.destinationMemberId, transferDestinationMember.id);
+    const statusAudit = await prisma.memberStatusChange.findFirst({ where: { memberId: memberInA.id, newStatus: 'TRANSFERRED' } });
+    assert.equal(statusAudit.previousStatus, 'ACTIVE');
+    assert.equal(statusAudit.changedById, globalUser.id);
   });
 
   it('keeps the transferred source record read-only', async () => {
@@ -571,6 +615,20 @@ describe('requirePermission PostgreSQL integration', () => {
     const unchanged = await prisma.member.findUnique({ where: { id: memberInA.id } });
     assert.equal(unchanged.firstName, 'Ada');
     assert.equal(unchanged.membershipStatus, 'TRANSFERRED');
+  });
+
+  it('returns the branch-scoped transfer report with incoming and outgoing totals', async () => {
+    const sourceReport = await get('/members/transfers/report', tokenFor(globalUser), { 'x-branch-id': String(branchA.id) });
+    assert.equal(sourceReport.status, 200);
+    const sourceBody = await sourceReport.json();
+    assert.equal(sourceBody.data.outgoing, 1);
+    assert.equal(sourceBody.data.incoming, 0);
+    assert.equal(sourceBody.data.records.length, 1);
+    const destinationReport = await get('/members/transfers/report', tokenFor(globalUser), { 'x-branch-id': String(branchB.id) });
+    assert.equal(destinationReport.status, 200);
+    const destinationBody = await destinationReport.json();
+    assert.equal(destinationBody.data.incoming, 1);
+    assert.equal(destinationBody.data.outgoing, 0);
   });
 
   it('allows authorized destination-branch users to inspect the transfer history', async () => {
