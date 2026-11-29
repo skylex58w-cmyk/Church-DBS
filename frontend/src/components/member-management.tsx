@@ -22,7 +22,7 @@ type Branch = { id: number; name: string; code: string | null };
 type TransferHistory = { id: number; sourceMemberId: number; destinationMemberId: number; reason: string | null; transferredAt: string; sourceBranch: { id: number; name: string }; destinationBranch: { id: number; name: string }; transferredBy: { id: number; fullName: string | null; email: string } };
 type TransferResult = { kind: "SUCCESS"; transfer: TransferHistory; destinationMember: Member };
 type TransferReportRecord = { id: number; sourceMemberId: number; destinationMemberId: number; reason: string | null; transferredAt: string; sourceBranch: { id: number; name: string }; destinationBranch: { id: number; name: string }; transferredBy: { id: number; fullName: string | null; email: string }; sourceMember: { firstName: string; lastName: string }; destinationMember: { firstName: string; lastName: string } };
-type TransferReport = { outgoing: number; incoming: number; total: number; records: TransferReportRecord[]; generatedAt: string };
+type TransferReport = { outgoing: number; incoming: number; total: number; records: TransferReportRecord[]; pagination: { page: number; pageSize: number; totalRecords: number; totalPages: number }; generatedAt: string };
 type StatusChange = { id: number; previousStatus: string; newStatus: string; reason: string | null; changedAt: string; changedBy: { id: number; fullName: string | null; email: string } };
 
 type MemberReport = {
@@ -60,6 +60,7 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
   const [members, setMembers] = useState<Member[]>([]);
   const [report, setReport] = useState<MemberReport | null>(null);
   const [transferReport, setTransferReport] = useState<TransferReport | null>(null);
+  const [transferReportPage, setTransferReportPage] = useState(1);
   const [transferReportLoading, setTransferReportLoading] = useState(false);
   const [transferReportError, setTransferReportError] = useState("");
   const [transferReportExporting, setTransferReportExporting] = useState(false);
@@ -100,7 +101,7 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
     } finally {
       setLoading(false);
     }
-  }, [accessToken, branchId]);
+  }, [accessToken, branchId, transferReportPage]);
 
   useEffect(() => {
     void loadMembers(search);
@@ -134,6 +135,7 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
       setProfile(null);
       setTransferHistory([]);
       setTransferReport(null);
+      setTransferReportPage(1);
       setTransferReportError("");
       setTransferReportLoading(true);
       try {
@@ -145,7 +147,7 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
         if (!cancelled) setError(err instanceof Error ? err.message : "Unable to load membership report.");
       }
       try {
-        const transfers = await apiRequest<TransferReport>("/members/transfers/report", { method: "GET", headers: branchHeaders }, accessToken);
+        const transfers = await apiRequest<TransferReport>(`/members/transfers/report?page=${transferReportPage}&pageSize=25`, { method: "GET", headers: branchHeaders }, accessToken);
         if (!cancelled) setTransferReport(transfers);
       } catch (err) {
         if (!cancelled) setTransferReportError(err instanceof Error ? err.message : "Unable to load branch transfer report.");
@@ -417,7 +419,7 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
             setTransferReportLoading(true);
             setTransferReportError("");
             try {
-              const data = await apiRequest<TransferReport>("/members/transfers/report", { method: "GET", headers: branchHeaders }, accessToken);
+              const data = await apiRequest<TransferReport>(`/members/transfers/report?page=${transferReportPage}&pageSize=25`, { method: "GET", headers: branchHeaders }, accessToken);
               setTransferReport(data);
             } catch (err) {
               setTransferReportError(err instanceof Error ? err.message : "Unable to refresh transfer report.");
@@ -457,7 +459,17 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
                 })}
               </tbody>
             </table>
-            <p className="mt-2 text-xs text-slate-500">Showing up to 200 most recent transfers. Report generated {new Date(transferReport.generatedAt).toLocaleString()}.</p>
+            <div className="mt-3 flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+              <p className="text-xs text-slate-500">
+                {transferReport.pagination.totalRecords === 0 ? "No records" : `Showing ${(transferReport.pagination.page - 1) * transferReport.pagination.pageSize + 1}–${Math.min(transferReport.pagination.page * transferReport.pagination.pageSize, transferReport.pagination.totalRecords)} of ${transferReport.pagination.totalRecords} transfers`}
+              </p>
+              <div className="flex items-center gap-2">
+                <button type="button" onClick={() => setTransferReportPage((page) => Math.max(1, page - 1))} disabled={transferReportLoading || transferReport.pagination.page <= 1} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold disabled:opacity-40">Previous</button>
+                <span className="text-xs text-slate-600">Page {transferReport.pagination.page} of {Math.max(1, transferReport.pagination.totalPages)}</span>
+                <button type="button" onClick={() => setTransferReportPage((page) => Math.min(transferReport.pagination.totalPages, page + 1))} disabled={transferReportLoading || transferReport.pagination.page >= transferReport.pagination.totalPages} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold disabled:opacity-40">Next</button>
+              </div>
+            </div>
+            <p className="mt-2 text-xs text-slate-500">Report generated {new Date(transferReport.generatedAt).toLocaleString()}.</p>
           </div>
         ) : transferReport && <p className="mt-4 text-sm text-slate-500">No branch transfers have been recorded.</p>}
       </section>
