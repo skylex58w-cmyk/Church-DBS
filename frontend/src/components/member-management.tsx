@@ -145,16 +145,24 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : "Unable to load membership report.");
       }
-      try {
-        const transfers = await apiRequest<TransferReport>(`/members/transfers/report?page=${transferReportPage}&pageSize=25`, { method: "GET", headers: branchHeaders }, accessToken);
-        if (!cancelled) setTransferReport(transfers);
-      } catch (err) {
-        if (!cancelled) setTransferReportError(err instanceof Error ? err.message : "Unable to load branch transfer report.");
-      } finally {
-        if (!cancelled) setTransferReportLoading(false);
-      }
     }
     void loadReport();
+    return () => { cancelled = true; };
+  }, [accessToken, branchId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setTransferReportLoading(true);
+    setTransferReportError("");
+    apiRequest<TransferReport>(`/members/transfers/report?page=${transferReportPage}&pageSize=25`, {
+      method: "GET", headers: branchHeaders,
+    }, accessToken).then((data) => {
+      if (!cancelled) setTransferReport(data);
+    }).catch((err) => {
+      if (!cancelled) setTransferReportError(err instanceof Error ? err.message : "Unable to load branch transfer report.");
+    }).finally(() => {
+      if (!cancelled) setTransferReportLoading(false);
+    });
     return () => { cancelled = true; };
   }, [accessToken, branchId, transferReportPage]);
 
