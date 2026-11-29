@@ -398,11 +398,23 @@ router.get('/transfers/report', requirePermission('members.view') as any, async 
   const branchId = activeBranch(req, res);
   if (branchId === null) return;
   try {
-    const [outgoing, incoming, records] = await Promise.all([
+    const parsePositiveInteger = (value: unknown, fallback: number, maximum: number) => {
+      if (value === undefined) return fallback;
+      const parsed = Number(value);
+      return Number.isSafeInteger(parsed) && parsed > 0 && parsed <= maximum ? parsed : null;
+    };
+    const page = parsePositiveInteger(req.query.page, 1, 1000000);
+    const pageSize = parsePositiveInteger(req.query.pageSize, 25, 100);
+    if (page === null || pageSize === null) {
+      return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Page must be a positive integer and pageSize must be between 1 and 100' } });
+    }
+    const baseWhere = { OR: [{ sourceBranchId: branchId }, { destinationBranchId: branchId }] };
+    const [outgoing, incoming, filteredTotal, records] = await Promise.all([
       prisma.memberTransfer.count({ where: { sourceBranchId: branchId } }),
       prisma.memberTransfer.count({ where: { destinationBranchId: branchId } }),
+      prisma.memberTransfer.count({ where: baseWhere }),
       prisma.memberTransfer.findMany({
-        where: { OR: [{ sourceBranchId: branchId }, { destinationBranchId: branchId }] },
+        where: baseWhere,
         select: {
           id: true, sourceMemberId: true, destinationMemberId: true, sourceBranchId: true,
           destinationBranchId: true, reason: true, transferredAt: true,
@@ -413,10 +425,15 @@ router.get('/transfers/report', requirePermission('members.view') as any, async 
           destinationMember: { select: { firstName: true, lastName: true } },
         },
         orderBy: [{ transferredAt: 'desc' }, { id: 'desc' }],
-        take: 200,
+        skip: (page - 1) * pageSize,
+        take: pageSize,
       }),
     ]);
-    return res.json({ success: true, data: { outgoing, incoming, total: outgoing + incoming, records, generatedAt: new Date().toISOString() } });
+    return res.json({ success: true, data: {
+      outgoing, incoming, total: outgoing + incoming, records,
+      pagination: { page, pageSize, totalRecords: filteredTotal, totalPages: Math.ceil(filteredTotal / pageSize) },
+      generatedAt: new Date().toISOString(),
+    } });
   } catch (error) {
     console.error('Member transfer report failed', error);
     return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Unable to generate member transfer report' } });
