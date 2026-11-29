@@ -629,6 +629,17 @@ describe('requirePermission PostgreSQL integration', () => {
     const destinationBody = await destinationReport.json();
     assert.equal(destinationBody.data.incoming, 1);
     assert.equal(destinationBody.data.outgoing, 0);
+
+    const exported = await fetch(`${baseUrl}/members/transfers/report/export`, {
+      headers: { authorization: `Bearer ${tokenFor(globalUser)}`, 'x-branch-id': String(branchA.id) },
+    });
+    assert.equal(exported.status, 200);
+    assert.match(exported.headers.get('content-type'), /text\/csv/);
+    assert.match(exported.headers.get('content-disposition'), /branch-transfer-report\.csv/);
+    const csv = await exported.text();
+    assert.match(csv, /Outgoing/);
+    assert.match(csv, /Family relocation/);
+    assert.doesNotMatch(csv, /branchBOnlyTransferSentinel/);
   });
 
   it('allows authorized destination-branch users to inspect the transfer history', async () => {
