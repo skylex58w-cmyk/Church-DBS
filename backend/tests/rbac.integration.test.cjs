@@ -624,6 +624,14 @@ describe('requirePermission PostgreSQL integration', () => {
     assert.equal(sourceBody.data.outgoing, 1);
     assert.equal(sourceBody.data.incoming, 0);
     assert.equal(sourceBody.data.records.length, 1);
+    assert.deepEqual(sourceBody.data.pagination, { page: 1, pageSize: 25, totalRecords: 1, totalPages: 1 });
+    const pagedReport = await get('/members/transfers/report?page=1&pageSize=1', tokenFor(globalUser), { 'x-branch-id': String(branchA.id) });
+    assert.equal(pagedReport.status, 200);
+    const pagedBody = await pagedReport.json();
+    assert.equal(pagedBody.data.records.length, 1);
+    assert.equal(pagedBody.data.pagination.pageSize, 1);
+    const invalidPage = await get('/members/transfers/report?page=0', tokenFor(globalUser), { 'x-branch-id': String(branchA.id) });
+    assert.equal(invalidPage.status, 400);
     const destinationReport = await get('/members/transfers/report', tokenFor(globalUser), { 'x-branch-id': String(branchB.id) });
     assert.equal(destinationReport.status, 200);
     const destinationBody = await destinationReport.json();
