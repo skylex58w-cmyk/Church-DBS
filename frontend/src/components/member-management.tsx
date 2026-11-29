@@ -101,7 +101,7 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
     } finally {
       setLoading(false);
     }
-  }, [accessToken, branchId, transferReportPage]);
+  }, [accessToken, branchId]);
 
   useEffect(() => {
     void loadMembers(search);
@@ -135,7 +135,6 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
       setProfile(null);
       setTransferHistory([]);
       setTransferReport(null);
-      setTransferReportPage(1);
       setTransferReportError("");
       setTransferReportLoading(true);
       try {
@@ -157,7 +156,11 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
     }
     void loadReport();
     return () => { cancelled = true; };
-  }, [accessToken, branchId]);
+  }, [accessToken, branchId, transferReportPage]);
+
+  useEffect(() => {
+    setTransferReportPage(1);
+  }, [branchId]);
 
   async function viewProfile(memberId: number) {
     setProfileLoading(true);
