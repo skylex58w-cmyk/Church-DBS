@@ -21,6 +21,8 @@ type Member = {
 type Branch = { id: number; name: string; code: string | null };
 type TransferHistory = { id: number; sourceMemberId: number; destinationMemberId: number; reason: string | null; transferredAt: string; sourceBranch: { id: number; name: string }; destinationBranch: { id: number; name: string }; transferredBy: { id: number; fullName: string | null; email: string } };
 type TransferResult = { kind: "SUCCESS"; transfer: TransferHistory; destinationMember: Member };
+type TransferReportRecord = { id: number; sourceMemberId: number; destinationMemberId: number; reason: string | null; transferredAt: string; sourceBranch: { id: number; name: string }; destinationBranch: { id: number; name: string }; transferredBy: { id: number; fullName: string | null; email: string }; sourceMember: { firstName: string; lastName: string }; destinationMember: { firstName: string; lastName: string } };
+type TransferReport = { outgoing: number; incoming: number; total: number; records: TransferReportRecord[]; generatedAt: string };
 type StatusChange = { id: number; previousStatus: string; newStatus: string; reason: string | null; changedAt: string; changedBy: { id: number; fullName: string | null; email: string } };
 
 type MemberReport = {
@@ -57,6 +59,9 @@ const statusLabel: Record<Member["membershipStatus"], string> = {
 export function MemberManagement({ branchId, accessToken }: { branchId: string; accessToken: string }) {
   const [members, setMembers] = useState<Member[]>([]);
   const [report, setReport] = useState<MemberReport | null>(null);
+  const [transferReport, setTransferReport] = useState<TransferReport | null>(null);
+  const [transferReportLoading, setTransferReportLoading] = useState(false);
+  const [transferReportError, setTransferReportError] = useState("");
   const [transferBranches, setTransferBranches] = useState<Branch[]>([]);
   const [transferMemberId, setTransferMemberId] = useState<number | null>(null);
   const [destinationBranchId, setDestinationBranchId] = useState("");
@@ -127,6 +132,9 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
       setReport(null);
       setProfile(null);
       setTransferHistory([]);
+      setTransferReport(null);
+      setTransferReportError("");
+      setTransferReportLoading(true);
       try {
         const data = await apiRequest<MemberReport>("/members/report", {
           method: "GET", headers: branchHeaders,
@@ -134,6 +142,14 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
         if (!cancelled) setReport(data);
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : "Unable to load membership report.");
+      }
+      try {
+        const transfers = await apiRequest<TransferReport>("/members/transfers/report", { method: "GET", headers: branchHeaders }, accessToken);
+        if (!cancelled) setTransferReport(transfers);
+      } catch (err) {
+        if (!cancelled) setTransferReportError(err instanceof Error ? err.message : "Unable to load branch transfer report.");
+      } finally {
+        if (!cancelled) setTransferReportLoading(false);
       }
     }
     void loadReport();
@@ -236,8 +252,12 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
       setTransferHistory([]);
       setNotice(`Member transferred successfully to ${result.transfer.destinationBranch.name}. New member record #${result.destinationMember.id}.`);
       await loadMembers(search);
-      const refreshedReport = await apiRequest<MemberReport>("/members/report", { method: "GET", headers: branchHeaders }, accessToken);
+      const [refreshedReport, refreshedTransfers] = await Promise.all([
+        apiRequest<MemberReport>("/members/report", { method: "GET", headers: branchHeaders }, accessToken),
+        apiRequest<TransferReport>("/members/transfers/report", { method: "GET", headers: branchHeaders }, accessToken),
+      ]);
       setReport(refreshedReport);
+      setTransferReport(refreshedTransfers);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to transfer member.");
     } finally {
@@ -352,6 +372,61 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
           <p className="mt-1 text-xl font-semibold text-slate-900">{report?.joinedThisMonth ?? "—"}</p>
         </div>
       </div>
+
+
+      <section aria-labelledby="member-transfer-report-heading" className="mt-5 rounded-xl border border-slate-200 p-4">
+        <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+          <div>
+            <h3 id="member-transfer-report-heading" className="font-semibold">Branch transfer report</h3>
+            <p className="mt-1 text-xs text-slate-500">Transfers entering and leaving the selected branch.</p>
+          </div>
+          <button type="button" onClick={async () => {
+            setTransferReportLoading(true);
+            setTransferReportError("");
+            try {
+              const data = await apiRequest<TransferReport>("/members/transfers/report", { method: "GET", headers: branchHeaders }, accessToken);
+              setTransferReport(data);
+            } catch (err) {
+              setTransferReportError(err instanceof Error ? err.message : "Unable to refresh transfer report.");
+            } finally {
+              setTransferReportLoading(false);
+            }
+          }} disabled={transferReportLoading} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold hover:bg-slate-50 disabled:opacity-60">
+            {transferReportLoading ? "Refreshing…" : "Refresh transfers"}
+          </button>
+        </div>
+        {transferReportError && <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{transferReportError}</p>}
+        <div className="mt-4 grid gap-3 sm:grid-cols-3">
+          {([["Outgoing", transferReport?.outgoing], ["Incoming", transferReport?.incoming], ["Total", transferReport?.total]] as const).map(([label, value]) => (
+            <div key={label} className="rounded-lg bg-slate-50 p-3">
+              <p className="text-xs font-medium text-slate-500">{label}</p>
+              <p className="mt-1 text-xl font-semibold text-slate-900">{transferReportLoading && !transferReport ? "…" : value ?? "—"}</p>
+            </div>
+          ))}
+        </div>
+        {transferReport && transferReport.records.length > 0 ? (
+          <div className="mt-4 overflow-x-auto">
+            <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
+              <thead><tr className="text-xs uppercase tracking-wide text-slate-500"><th className="px-3 py-2 font-medium">Member</th><th className="px-3 py-2 font-medium">Direction</th><th className="px-3 py-2 font-medium">Other branch</th><th className="px-3 py-2 font-medium">Transferred</th><th className="px-3 py-2 font-medium">Recorded by</th></tr></thead>
+              <tbody className="divide-y divide-slate-100">
+                {transferReport.records.map((item) => {
+                  const outgoing = item.sourceBranch.id === Number(branchId);
+                  return (
+                    <tr key={item.id}>
+                      <td className="whitespace-nowrap px-3 py-3 font-medium text-slate-900">{outgoing ? item.sourceMember.firstName : item.destinationMember.firstName} {outgoing ? item.sourceMember.lastName : item.destinationMember.lastName}</td>
+                      <td className="whitespace-nowrap px-3 py-3"><span className={outgoing ? "rounded-full bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800" : "rounded-full bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-800"}>{outgoing ? "Outgoing" : "Incoming"}</span></td>
+                      <td className="whitespace-nowrap px-3 py-3 text-slate-600">{outgoing ? item.destinationBranch.name : item.sourceBranch.name}</td>
+                      <td className="whitespace-nowrap px-3 py-3 text-slate-600">{new Date(item.transferredAt).toLocaleDateString()}</td>
+                      <td className="whitespace-nowrap px-3 py-3 text-slate-600">{item.transferredBy.fullName || item.transferredBy.email}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <p className="mt-2 text-xs text-slate-500">Showing up to 200 most recent transfers. Report generated {new Date(transferReport.generatedAt).toLocaleString()}.</p>
+          </div>
+        ) : transferReport && <p className="mt-4 text-sm text-slate-500">No branch transfers have been recorded.</p>}
+      </section>
 
       <div className="mt-5 flex flex-col gap-3 sm:flex-row">
         <label className="sr-only" htmlFor="member-search">Search members</label>
