@@ -347,6 +347,53 @@ router.get('/:memberId/status-history', requirePermission('members.view') as any
   }
 });
 
+router.get('/transfers/report/export', requirePermission('members.view') as any, async (req: MemberRequest, res) => {
+  const branchId = activeBranch(req, res);
+  if (branchId === null) return;
+  try {
+    const records = await prisma.memberTransfer.findMany({
+      where: { OR: [{ sourceBranchId: branchId }, { destinationBranchId: branchId }] },
+      select: {
+        id: true, sourceBranchId: true, destinationBranchId: true, reason: true, transferredAt: true,
+        sourceBranch: { select: { name: true } },
+        destinationBranch: { select: { name: true } },
+        transferredBy: { select: { fullName: true, email: true } },
+        sourceMember: { select: { firstName: true, lastName: true } },
+        destinationMember: { select: { firstName: true, lastName: true } },
+      },
+      orderBy: [{ transferredAt: 'desc' }, { id: 'desc' }],
+    });
+    const cell = (value: unknown) => {
+      const raw = value == null ? '' : value instanceof Date ? value.toISOString() : String(value);
+      const safe = /^[=+@\-\t\r]/.test(raw) ? `'${raw}` : raw;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
+    const rows = [
+      ['Transfer ID', 'Direction', 'Member', 'Other branch', 'Source branch', 'Destination branch', 'Transferred at', 'Recorded by', 'Recorder email', 'Reason'],
+      ...records.map((item) => {
+        const outgoing = item.sourceBranchId === branchId;
+        const member = outgoing ? item.sourceMember : item.destinationMember;
+        return [
+          item.id, outgoing ? 'Outgoing' : 'Incoming',
+          `${member.firstName} ${member.lastName}`,
+          outgoing ? item.destinationBranch.name : item.sourceBranch.name,
+          item.sourceBranch.name, item.destinationBranch.name, item.transferredAt,
+          item.transferredBy.fullName || item.transferredBy.email,
+          item.transferredBy.email, item.reason,
+        ];
+      }),
+    ];
+    const csv = rows.map((row) => row.map(cell).join(',')).join('\r\n');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="branch-transfer-report.csv"');
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(200).send('\uFEFF' + csv);
+  } catch (error) {
+    console.error('Member transfer report export failed', error);
+    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Unable to export member transfer report' } });
+  }
+});
+
 router.get('/transfers/report', requirePermission('members.view') as any, async (req: MemberRequest, res) => {
   const branchId = activeBranch(req, res);
   if (branchId === null) return;
