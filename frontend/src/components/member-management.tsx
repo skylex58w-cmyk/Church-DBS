@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { apiRequest } from "@/lib/api";
+import { API_BASE_URL, apiRequest } from "@/lib/api";
 
 type Member = {
   id: number;
@@ -62,6 +62,7 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
   const [transferReport, setTransferReport] = useState<TransferReport | null>(null);
   const [transferReportLoading, setTransferReportLoading] = useState(false);
   const [transferReportError, setTransferReportError] = useState("");
+  const [transferReportExporting, setTransferReportExporting] = useState(false);
   const [transferBranches, setTransferBranches] = useState<Branch[]>([]);
   const [transferMemberId, setTransferMemberId] = useState<number | null>(null);
   const [destinationBranchId, setDestinationBranchId] = useState("");
@@ -380,6 +381,38 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
             <h3 id="member-transfer-report-heading" className="font-semibold">Branch transfer report</h3>
             <p className="mt-1 text-xs text-slate-500">Transfers entering and leaving the selected branch.</p>
           </div>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={async () => {
+              setTransferReportExporting(true);
+              setTransferReportError("");
+              try {
+                const response = await fetch(`${API_BASE_URL}/members/transfers/report/export`, {
+                  method: "GET",
+                  headers: { ...branchHeaders, Authorization: `Bearer ${accessToken}` },
+                  credentials: "include",
+                  cache: "no-store",
+                });
+                if (!response.ok) {
+                  const payload = await response.json().catch(() => null);
+                  throw new Error(typeof payload?.error?.message === "string" ? payload.error.message : `Export failed (${response.status})`);
+                }
+                const blob = await response.blob();
+                const url = URL.createObjectURL(blob);
+                const anchor = document.createElement("a");
+                anchor.href = url;
+                anchor.download = "branch-transfer-report.csv";
+                document.body.appendChild(anchor);
+                anchor.click();
+                anchor.remove();
+                URL.revokeObjectURL(url);
+              } catch (err) {
+                setTransferReportError(err instanceof Error ? err.message : "Unable to export transfer report.");
+              } finally {
+                setTransferReportExporting(false);
+              }
+            }} disabled={transferReportExporting} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold hover:bg-slate-50 disabled:opacity-60">
+              {transferReportExporting ? "Exporting…" : "Export CSV"}
+            </button>
           <button type="button" onClick={async () => {
             setTransferReportLoading(true);
             setTransferReportError("");
@@ -394,6 +427,7 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
           }} disabled={transferReportLoading} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold hover:bg-slate-50 disabled:opacity-60">
             {transferReportLoading ? "Refreshing…" : "Refresh transfers"}
           </button>
+          </div>
         </div>
         {transferReportError && <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{transferReportError}</p>}
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
