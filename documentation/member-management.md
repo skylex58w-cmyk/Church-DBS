@@ -18,13 +18,14 @@ All endpoints are mounted under `/api/v1/members` and require a bearer access to
 | GET | `/export` | `members.view` | Return all member records in the active branch for CSV export |
 | GET | `/:memberId` | `members.view` | Read one member profile in the active branch |
 | POST | `/` | `members.create` | Create a member in the active branch |
-| PATCH | `/:memberId` | `members.update` | Update profile fields; status changes are rejected here and must use the dedicated status workflow |\n| POST | `/:memberId/transfer` | `members.transfer` | Transfer a member to another authorized branch |\n| GET | `/:memberId/transfers` | `members.view` | Read transfer history for a member record in the active branch |
+| PATCH | `/:memberId` | `members.update` | Update profile fields; status changes are rejected here and must use the dedicated status workflow |
+| POST | `/:memberId/transfer` | `members.transfer` | Transfer a member to another authorized branch |\n| GET | `/:memberId/transfers` | `members.view` | Read transfer history for a member record in the active branch |
 
 The server assigns the branch from the authenticated request context. A submitted `branchId` in a create payload is ignored. Read and update queries include both member ID and active branch ID; a record in another branch is reported as not found. This avoids exposing whether an out-of-scope member ID exists.
 
 ## Membership report
 
-`GET /report` aggregates records directly in PostgreSQL for the active branch. It returns the total member count, counts for `ACTIVE`, `INACTIVE`, `TRANSFERRED`, and `DECEASED` (including zero-count statuses), and the number of members whose `joinedAt` date falls in the current UTC calendar month. The report does not rely on the 200-record directory response, so totals remain accurate for larger branches. The frontend displays these totals and provides a CSV export that retrieves all records from `/export`; the export is branch-scoped and uses the same member field selection as the directory. The directory also provides a profile view that retrieves the selected record from `GET /:memberId`, rather than relying only on the limited list response.
+`GET /report` aggregates records directly in PostgreSQL for the active branch. It returns the total member count, counts for `ACTIVE`, `INACTIVE`, `TRANSFERRED`, and `DECEASED` (including zero-count statuses), and the number of members whose `joinedAt` date falls in the current UTC calendar month. The report does not rely on the 200-record directory response, so totals remain accurate for larger branches. The frontend displays these totals and provides a CSV export that retrieves all records from `/export`; the export is branch-scoped and uses the same member field selection as the directory. The member-management screen also displays the branch transfer report with incoming/outgoing totals and the 200 most recent transfer records, including direction, other branch, transfer date, and recording user. The report can be refreshed independently. The directory also provides a profile view that retrieves the selected record from `GET /:memberId`, rather than relying only on the limited list response.
 
 ## Status lifecycle and audit history
 
