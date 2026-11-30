@@ -65,6 +65,59 @@ async function installApi(page: Page, initiallyAuthenticated = false) {
     if (path === "/dashboard/trends" && method === "GET") {
       return respond({ range: { from: "2026-07-01", to: "2026-12-01" }, attendanceIncluded: false, months: [] });
     }
+    if (path === "/members" && method === "GET") {
+      return respond([{
+        id: 31,
+        firstName: "Ada",
+        lastName: "James",
+        middleName: null,
+        phone: "08000000000",
+        email: "ada@example.test",
+        gender: "FEMALE",
+        dateOfBirth: null,
+        address: null,
+        maritalStatus: null,
+        membershipStatus: "ACTIVE",
+        joinedAt: "2026-01-01T00:00:00.000Z",
+      }]);
+    }
+    if (path === "/members/report" && method === "GET") {
+      return respond({
+        total: 1,
+        byStatus: { ACTIVE: 1, INACTIVE: 0, TRANSFERRED: 0, DECEASED: 0 },
+        joinedThisMonth: 0,
+        generatedAt: "2026-12-01T00:00:00.000Z",
+      });
+    }
+    if (path.startsWith("/members/transfers/report") && method === "GET") {
+      return respond({
+        outgoing: 0, incoming: 0, total: 0, records: [],
+        pagination: { page: 1, pageSize: 25, totalRecords: 0, totalPages: 0 },
+        generatedAt: "2026-12-01T00:00:00.000Z",
+      });
+    }
+    if (path === "/attendance" && method === "GET") {
+      return respond([{
+        id: 501,
+        title: "Sunday Service",
+        serviceDate: "2026-11-29T00:00:00.000Z",
+        serviceType: "Sunday Service",
+        _count: { records: 1 },
+      }]);
+    }
+    if (path === "/attendance/501" && method === "GET") {
+      return respond({
+        id: 501,
+        title: "Sunday Service",
+        serviceDate: "2026-11-29T00:00:00.000Z",
+        serviceType: "Sunday Service",
+        _count: { records: 1 },
+        records: [{
+          id: 801, memberId: 31, status: "PRESENT",
+          member: { firstName: "Ada", lastName: "James", middleName: null },
+        }],
+      });
+    }
     if (path === "/finance" && method === "GET") return respond(transactions);
     if (path === "/finance/summary" && method === "GET") {
       return respond({
@@ -145,4 +198,26 @@ test("administrator can sign in, navigate modules, record finance and retain bra
   await page.reload();
   await expect(page.getByLabel("Active branch")).toHaveValue("2");
   await expect(page.getByRole("heading", { name: "Finance management" })).toBeVisible();
+});
+
+
+test("member and attendance modules load records within the active branch", async ({ page }) => {
+  const { branchRequests } = await installApi(page, true);
+
+  await page.goto("/dashboard/members");
+  await expect(page.getByRole("heading", { name: "Member management" })).toBeVisible();
+  await expect(page.getByText("Ada James")).toBeVisible();
+
+  await page.getByRole("link", { name: "Attendance", exact: true }).click();
+  await expect(page).toHaveURL(/\\/dashboard\\/attendance$/);
+  await expect(page.getByRole("heading", { name: "Attendance management" })).toBeVisible();
+  await expect(page.getByText("Sunday Service").first()).toBeVisible();
+  await expect(page.getByText("Ada James")).toBeVisible();
+
+  expect(branchRequests.some((item) => item.path === "/members" && item.branchId === "1")).toBe(true);
+  expect(branchRequests.some((item) => item.path === "/attendance" && item.branchId === "1")).toBe(true);
+
+  await page.getByLabel("Active branch").selectOption("2");
+  await expect.poll(() => branchRequests.some((item) => item.path === "/members" && item.branchId === "2")).toBe(true);
+  await expect.poll(() => branchRequests.some((item) => item.path === "/attendance" && item.branchId === "2")).toBe(true);
 });
