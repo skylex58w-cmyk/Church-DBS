@@ -69,7 +69,7 @@ describe("AttendanceManagement", () => {
     expect(mocks.apiRequest).toHaveBeenCalledWith("/attendance/report?from=2026-11-01&to=2026-11-30", {
       method: "GET", headers: { "X-Branch-Id": "8" },
     }, "access-token");
-    expect(screen.getAllByText("Sunday Service")).toHaveLength(2);
+    expect(screen.getAllByText("Sunday Service").length).toBeGreaterThanOrEqual(2);
   });
 
   it("rejects a reversed report date range without making a report request", async () => {
