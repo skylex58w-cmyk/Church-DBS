@@ -1,5 +1,5 @@
 import { Router, Request } from 'express';
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import { requirePermission } from '../rbac/requirePermission';
 
 const router = Router();
@@ -135,12 +135,12 @@ router.patch('/:branchId', requirePermission('branches.manage') as any, async (r
     if (!existing) {
       return res.status(404).json({ success: false, error: { code: 'BRANCH_NOT_FOUND', message: 'Branch was not found' } });
     }
+    const updateData: Prisma.BranchUpdateInput = {};
+    if (typeof name === 'string') updateData.name = name;
+    if (code.value !== undefined) updateData.code = code.value;
     const branch = await prisma.branch.update({
       where: { id: branchId },
-      data: {
-        ...(name !== undefined ? { name } : {}),
-        ...(code.value !== undefined ? { code: code.value } : {}),
-      },
+      data: updateData,
       select: { id: true, name: true, code: true, createdAt: true },
     });
     return res.json({ success: true, data: branch });
