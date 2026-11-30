@@ -10,6 +10,7 @@ import { AttendanceManagement } from "@/components/attendance-management";
 import { FinanceManagement } from "@/components/finance-management";
 import { UserManagement } from "@/components/user-management";
 import { RolePermissionManagement } from "@/components/role-permission-management";
+import { GlobalRolePermissionManagement } from "@/components/global-role-permission-management";
 
 type Branch = { id: number; name: string; code: string | null; createdAt: string };
 
@@ -343,6 +344,7 @@ function DashboardContent() {
         {accessToken && activeBranchId && <FinanceManagement branchId={activeBranchId} accessToken={accessToken} />}
         {accessToken && activeBranchId && <UserManagement branchId={activeBranchId} accessToken={accessToken} />}
         {accessToken && activeBranchId && <RolePermissionManagement branchId={activeBranchId} accessToken={accessToken} />}
+        {accessToken && currentUser?.roleAssignments.some((assignment) => assignment.branchId === null) && <GlobalRolePermissionManagement accessToken={accessToken} />}
 
         <div className="mt-8 rounded-2xl border border-slate-200 bg-white p-6">
           <h2 className="text-lg font-semibold">Branch-scoped workspace</h2>
