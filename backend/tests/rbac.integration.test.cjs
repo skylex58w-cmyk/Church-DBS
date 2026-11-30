@@ -230,21 +230,22 @@ describe('global branch administration', () => {
     });
     assert.equal(invalid.status, 400);
 
+    const code = `DUP-${suffix.slice(-8)}`;
+    const first = await fetch(`${baseUrl}/branches`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${tokenFor(globalUser)}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: `First Code Branch ${suffix}`, code }),
+    });
+    assert.equal(first.status, 201);
+    const firstBody = await first.json();
     const duplicate = await fetch(`${baseUrl}/branches`, {
       method: 'POST',
       headers: { authorization: `Bearer ${tokenFor(globalUser)}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ name: `Duplicate Code Branch ${suffix}`, code: branchA.code }),
+      body: JSON.stringify({ name: `Duplicate Code Branch ${suffix}`, code }),
     });
-    // branchA has no code in this fixture, so use the code of the branch created above.
-    if (branchA.code === null) {
-      assert.equal(duplicate.status, 201);
-      const body = await duplicate.json();
-      await prisma.branch.delete({ where: { id: body.data.id } });
-    } else {
-      assert.equal(duplicate.status, 409);
-    }
-  });
-});
+    assert.equal(duplicate.status, 409);
+    await prisma.branch.delete({ where: { id: firstBody.data.id } });
+  });});
 
 describe('requirePermission PostgreSQL integration', () => {
 
