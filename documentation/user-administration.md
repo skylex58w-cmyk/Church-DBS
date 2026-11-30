@@ -2,7 +2,7 @@
 
 ## Frontend
 
-The dashboard includes branch-scoped User and role management and Role permissions panels. Accounts with a global role assignment also see a separate Global role permissions panel, which calls the API without a branch header.
+The dashboard includes branch-scoped User and role management and Role permissions panels. Accounts with a global role assignment also see separate Global role permissions and Branch management panels, which call their APIs without a branch header.
 
 Administrators with `users.manage` can:
 - List accounts assigned to the selected branch.
@@ -55,5 +55,5 @@ The integration suite covers branch-scoped user visibility, visibility of unassi
 
 - There is no password reset or account deactivation workflow yet.
 - User creation does not send an invitation or password-reset email; the administrator must communicate the initial credential through a secure channel.
-- Global role assignment management (creating/revoking global user-role assignments) is not yet exposed in the frontend.
+- Global role assignment management (creating/revoking global user-role assignments) is not yet exposed in the frontend. Branch creation and editing are available only through the global Branch management panel and require `branches.manage`; branches cannot currently be deleted or deactivated because the data model has no deactivation field and historical records reference branch IDs.
 - Branch creation, editing, and deactivation are not implemented.
