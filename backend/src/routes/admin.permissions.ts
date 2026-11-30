@@ -38,14 +38,23 @@ router.get('/roles', requirePermission('roles.manage') as any, async (req: Admin
       },
       orderBy: { name: 'asc' },
     });
-    const assignableRoles = roles.map((role) => ({
-      ...role,
-      // The same delegation rules are applied by POST /users/:userId/roles.
-      // Mark roles that can actually be assigned by this administrator at this scope.
-      assignable: role.rolePermission.every((grant) =>
-        grant.branchId === branchId && req.user!.permissions.includes(grant.permission.name)
-      ),
-    }));
+    const allRoleGrants = roles.length
+      ? await prisma.rolePermission.findMany({
+          where: { roleId: { in: roles.map((role) => role.id) } },
+          select: { roleId: true, branchId: true, permission: { select: { name: true } } },
+        })
+      : [];
+    const assignableRoles = roles.map((role) => {
+      const allGrantsForRole = allRoleGrants.filter((grant) => grant.roleId === role.id);
+      return {
+        ...role,
+        // Evaluate every grant, including grants outside the administrator's
+        // visible scope, using the same rules as the assignment endpoint.
+        assignable: allGrantsForRole.every((grant) =>
+          grant.branchId === branchId && req.user!.permissions.includes(grant.permission.name)
+        ),
+      };
+    });
     return res.json({ success: true, data: assignableRoles });
   } catch {
     return res.status(500).json({
