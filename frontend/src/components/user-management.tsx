@@ -189,7 +189,7 @@ export function UserManagement({ branchId, accessToken }: { branchId: string; ac
                     {branchAssignments.map((assignment) => (
                       <div key={assignment.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2 text-sm">
                         <span><strong>{assignment.role.name}</strong>{assignment.role.description ? <span className="ml-2 text-xs text-slate-500">{assignment.role.description}</span> : null}</span>
-                        <button type="button" disabled={saving} onClick={() => void revokeRole(user.id, assignment.roleId)} className="text-xs font-semibold text-red-700 disabled:opacity-60">Revoke</button>
+                        {roles.length > 0 && <button type="button" disabled={saving} onClick={() => void revokeRole(user.id, assignment.roleId)} className="text-xs font-semibold text-red-700 disabled:opacity-60">Revoke</button>}
                       </div>
                     ))}
                     {globalAssignments.map((assignment) => (
