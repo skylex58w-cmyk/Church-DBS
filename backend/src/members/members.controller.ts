@@ -324,6 +324,58 @@ router.post(
   },
 );
 
+router.get('/:memberId/attendance', requirePermission('members.view') as any, async (req: MemberRequest, res) => {
+  const branchId = activeBranch(req, res);
+  const memberId = positiveId(req.params.memberId);
+  if (branchId === null) return;
+  if (memberId === null) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Member ID must be a positive integer' } });
+
+  const parsePositiveInteger = (value: unknown, fallback: number, maximum: number) => {
+    if (value === undefined) return fallback;
+    const parsed = Number(value);
+    return Number.isSafeInteger(parsed) && parsed > 0 && parsed <= maximum ? parsed : null;
+  };
+  const page = parsePositiveInteger(req.query.page, 1, 1000000);
+  const pageSize = parsePositiveInteger(req.query.pageSize, 25, 100);
+  if (page === null || pageSize === null) {
+    return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Page must be a positive integer and pageSize must be between 1 and 100' } });
+  }
+
+  try {
+    const member = await prisma.member.findFirst({ where: { id: memberId, branchId }, select: { id: true } });
+    if (!member) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Member was not found in this branch' } });
+
+    const where = { memberId, session: { is: { branchId } } };
+    const [totalRecords, grouped, records] = await Promise.all([
+      prisma.attendanceRecord.count({ where }),
+      prisma.attendanceRecord.groupBy({ by: ['status'], where, _count: { _all: true } }),
+      prisma.attendanceRecord.findMany({
+        where,
+        select: {
+          id: true, status: true, markedAt: true,
+          session: { select: { id: true, title: true, serviceDate: true, serviceType: true } },
+        },
+        orderBy: [{ session: { serviceDate: 'desc' } }, { id: 'desc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+    ]);
+    const statusCounts = { PRESENT: 0, ABSENT: 0, LATE: 0, EXCUSED: 0 };
+    for (const item of grouped) {
+      if (Object.prototype.hasOwnProperty.call(statusCounts, item.status)) {
+        statusCounts[item.status as keyof typeof statusCounts] = item._count._all;
+      }
+    }
+    return res.json({ success: true, data: {
+      totalRecords, statusCounts, records,
+      pagination: { page, pageSize, totalRecords, totalPages: Math.ceil(totalRecords / pageSize) },
+    } });
+  } catch (error) {
+    console.error('Member attendance history failed', error);
+    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Unable to retrieve member attendance history' } });
+  }
+});
+
 router.get('/:memberId/status-history', requirePermission('members.view') as any, async (req: MemberRequest, res) => {
   const branchId = activeBranch(req, res);
   const memberId = positiveId(req.params.memberId);
