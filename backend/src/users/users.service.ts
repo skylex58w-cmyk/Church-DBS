@@ -5,11 +5,32 @@ const prisma = new PrismaClient();
 
 export default class UsersService {
   async findAll(branchId?: number | null) {
+    const scoped = branchId !== undefined && branchId !== null;
     return prisma.user.findMany({
-      where: branchId === undefined || branchId === null
-        ? undefined
-        : { roles: { some: { branchId } } },
-      select: { id: true, email: true, createdAt: true },
+      // Include unassigned accounts so a branch administrator can assign their
+      // first branch role. Accounts assigned only to other branches stay hidden.
+      where: scoped ? {
+        OR: [
+          { roles: { some: { branchId } } },
+          { roles: { none: {} } },
+        ],
+      } : undefined,
+      select: {
+        id: true,
+        email: true,
+        createdAt: true,
+        roles: {
+          where: scoped ? { OR: [{ branchId: null }, { branchId }] } : undefined,
+          select: {
+            id: true,
+            roleId: true,
+            branchId: true,
+            role: { select: { id: true, name: true, description: true } },
+            branch: { select: { id: true, name: true, code: true } },
+          },
+          orderBy: [{ branchId: 'asc' }, { roleId: 'asc' }],
+        },
+      },
       orderBy: { id: 'asc' },
     });
   }
