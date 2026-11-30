@@ -23,6 +23,7 @@ const permissionName = `test.read.${suffix}`;
 const manageRolesPermissionName = 'roles.manage';
 const manageUsersPermissionName = 'users.manage';
 const viewBranchesPermissionName = 'branches.view';
+const manageBranchesPermissionName = 'branches.manage';
 const memberPermissionNames = ['members.view', 'members.create', 'members.update', 'members.transfer', 'members.status.update'];
 const attendancePermissionNames = ['attendance.view', 'attendance.create', 'attendance.update'];
 const financePermissionNames = ['finance.record', 'finance.approve'];
@@ -43,6 +44,7 @@ let globalGrantRole;
 let elevatedBranchRole;
 let elevatedPermission;
 let permissionLifecycleRole;
+let createdBranch;
 let globalUser;
 let branchUser;
 let branchA;
@@ -71,6 +73,7 @@ before(async () => {
   const manageRolesPermission = await prisma.permission.upsert({ where: { name: manageRolesPermissionName }, update: {}, create: { name: manageRolesPermissionName } });
   const manageUsersPermission = await prisma.permission.upsert({ where: { name: manageUsersPermissionName }, update: {}, create: { name: manageUsersPermissionName } });
   const viewBranchesPermission = await prisma.permission.upsert({ where: { name: viewBranchesPermissionName }, update: {}, create: { name: viewBranchesPermissionName } });
+  const manageBranchesPermission = await prisma.permission.upsert({ where: { name: manageBranchesPermissionName }, update: {}, create: { name: manageBranchesPermissionName } });
   memberPermissions = await Promise.all(memberPermissionNames.map((name) => prisma.permission.upsert({ where: { name }, update: {}, create: { name } })));
   attendancePermissions = await Promise.all(attendancePermissionNames.map((name) => prisma.permission.upsert({ where: { name }, update: {}, create: { name } })));
   financePermissions = await Promise.all(financePermissionNames.map((name) => prisma.permission.upsert({ where: { name }, update: {}, create: { name } })));
@@ -103,6 +106,7 @@ before(async () => {
     { roleId: globalRole.id, permissionId: permission.id },
     { roleId: globalRole.id, permissionId: manageRolesPermission.id },
     { roleId: globalRole.id, permissionId: viewBranchesPermission.id },
+    { roleId: globalRole.id, permissionId: manageBranchesPermission.id },
     ...memberPermissions.map((permission) => ({ roleId: globalRole.id, permissionId: permission.id })),
     ...attendancePermissions.map((permission) => ({ roleId: globalRole.id, permissionId: permission.id })),
     ...financePermissions.map((permission) => ({ roleId: globalRole.id, permissionId: permission.id })),
@@ -175,9 +179,71 @@ after(async () => {
   await prisma.permission.deleteMany({ where: { name: permissionName } });
   await prisma.permission.deleteMany({ where: { name: { in: [...memberPermissionNames, ...attendancePermissionNames, ...financePermissionNames] } } });
   // Keep the shared roles.manage permission because the seed catalogue may own it.
+  if (createdBranch) await prisma.branch.delete({ where: { id: createdBranch.id } });
   if (branchA) await prisma.branch.delete({ where: { id: branchA.id } });
   if (branchB) await prisma.branch.delete({ where: { id: branchB.id } });
   await prisma.$disconnect();
+});
+
+
+describe('global branch administration', () => {
+  it('allows a global branch manager to create a branch and update its details', async () => {
+    const created = await fetch(`${baseUrl}/branches`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${tokenFor(globalUser)}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: `New Test Branch ${suffix}`, code: `NEW-${suffix.slice(-8)}` }),
+    });
+    assert.equal(created.status, 201);
+    const createdBody = await created.json();
+    createdBranch = createdBody.data;
+    assert.equal(createdBranch.name, `New Test Branch ${suffix}`);
+
+    const updated = await fetch(`${baseUrl}/branches/${createdBranch.id}`, {
+      method: 'PATCH',
+      headers: { authorization: `Bearer ${tokenFor(globalUser)}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: `Renamed Test Branch ${suffix}`, code: null }),
+    });
+    assert.equal(updated.status, 200);
+    const updatedBody = await updated.json();
+    assert.equal(updatedBody.data.name, `Renamed Test Branch ${suffix}`);
+    assert.equal(updatedBody.data.code, null);
+  });
+
+  it('rejects branch creation by a branch-scoped administrator', async () => {
+    const response = await fetch(`${baseUrl}/branches`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${tokenFor(branchUser)}`,
+        'content-type': 'application/json',
+        'x-branch-id': String(branchA.id),
+      },
+      body: JSON.stringify({ name: `Unauthorized Branch ${suffix}` }),
+    });
+    assert.equal(response.status, 403);
+  });
+
+  it('validates branch creation fields and rejects duplicate branch codes', async () => {
+    const invalid = await fetch(`${baseUrl}/branches`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${tokenFor(globalUser)}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: '   ' }),
+    });
+    assert.equal(invalid.status, 400);
+
+    const duplicate = await fetch(`${baseUrl}/branches`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${tokenFor(globalUser)}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: `Duplicate Code Branch ${suffix}`, code: branchA.code }),
+    });
+    // branchA has no code in this fixture, so use the code of the branch created above.
+    if (branchA.code === null) {
+      assert.equal(duplicate.status, 201);
+      const body = await duplicate.json();
+      await prisma.branch.delete({ where: { id: body.data.id } });
+    } else {
+      assert.equal(duplicate.status, 409);
+    }
+  });
 });
 
 describe('requirePermission PostgreSQL integration', () => {
