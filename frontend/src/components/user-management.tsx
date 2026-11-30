@@ -40,12 +40,17 @@ export function UserManagement({ branchId, accessToken }: { branchId: string; ac
     setLoading(true);
     setError("");
     try {
-      const [userRows, roleRows] = await Promise.all([
+      const [userResult, roleResult] = await Promise.allSettled([
         apiRequest<ManagedUser[]>("/users", { method: "GET", headers }, accessToken),
         apiRequest<AvailableRole[]>("/admin/roles", { method: "GET", headers }, accessToken),
       ]);
-      setUsers(userRows);
-      setRoles(roleRows);
+      if (userResult.status === "rejected") throw userResult.reason;
+      setUsers(userResult.value);
+      if (roleResult.status === "fulfilled") {
+        setRoles(roleResult.value);
+      } else {
+        setRoles([]);
+      }
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Unable to load user administration.");
     } finally {
@@ -158,6 +163,7 @@ export function UserManagement({ branchId, accessToken }: { branchId: string; ac
 
       <div className="mt-6">
         <h3 className="font-semibold">Accounts visible in this branch</h3>
+        {!roles.length && <p className="mt-2 text-xs text-slate-500">Role assignment controls are unavailable to this account. The API requires the separate roles.manage permission.</p>}
         {loading ? <p className="mt-3 text-sm text-slate-500">Loading accounts and roles…</p> : users.length === 0 ? (
           <p className="mt-3 rounded-lg bg-slate-50 p-4 text-sm text-slate-500">No accounts are assigned to this branch yet.</p>
         ) : (
@@ -194,13 +200,13 @@ export function UserManagement({ branchId, accessToken }: { branchId: string; ac
                     {!branchAssignments.length && !globalAssignments.length && <p className="text-sm text-slate-500">This account has no role assignments yet.</p>}
                   </div>
 
-                  <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+                  {roles.length > 0 && <div className="mt-3 flex flex-col gap-2 sm:flex-row">
                     <select aria-label={`Role to assign to ${user.email}`} value={roleSelections[user.id] || ""} onChange={(event) => setRoleSelections((current) => ({ ...current, [user.id]: event.target.value }))} className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
                       <option value="">Select a role to assign</option>
                       {assignableRoles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
                     </select>
                     <button type="button" disabled={saving || !roleSelections[user.id]} onClick={() => void assignRole(user.id)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold disabled:opacity-50">Assign role</button>
-                  </div>
+                  </div>}
                 </article>
               );
             })}
