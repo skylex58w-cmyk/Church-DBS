@@ -116,9 +116,9 @@ router.post('/', requirePermission('branches.manage') as any, async (req: Branch
   }
 });
 
-router.patch('/:branchId', requirePermission('branches.manage') as any, async (req: BranchRequest, res) => {
+router.patch('/:id', requirePermission('branches.manage') as any, async (req: BranchRequest, res) => {
   if (!globalBranchManager(req, res)) return;
-  const branchId = Number(req.params.branchId);
+  const branchId = Number(req.params.id);
   if (!Number.isSafeInteger(branchId) || branchId <= 0) {
     return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Branch ID must be a positive integer' } });
   }
