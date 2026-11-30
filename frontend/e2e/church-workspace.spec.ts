@@ -137,7 +137,7 @@ test("administrator can sign in, navigate modules, record finance and retain bra
 
   await expect(page.getByRole("status")).toContainText("Transaction recorded and submitted for approval.");
   await expect(page.getByText("Tithes")).toBeVisible();
-  await expect(page.getByText("PENDING")).toBeVisible();
+  await expect(page.getByRole("row").filter({ hasText: "Tithes" }).getByText("PENDING")).toBeVisible();
 
   await page.getByLabel("Active branch").selectOption("2");
   await expect.poll(() => branchRequests.some((item) => item.path === "/finance" && item.method === "GET" && item.branchId === "2")).toBe(true);
