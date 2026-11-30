@@ -22,6 +22,7 @@ type AvailableRole = {
   id: number;
   name: string;
   description: string | null;
+  assignable: boolean;
 };
 
 export function UserManagement({ branchId, accessToken }: { branchId: string; accessToken: string }) {
@@ -172,7 +173,7 @@ export function UserManagement({ branchId, accessToken }: { branchId: string; ac
               const branchAssignments = user.roles.filter((assignment) => assignment.branchId === Number(branchId));
               const globalAssignments = user.roles.filter((assignment) => assignment.branchId === null);
               const assignedRoleIds = new Set(user.roles.map((assignment) => assignment.roleId));
-              const assignableRoles = roles.filter((role) => !assignedRoleIds.has(role.id));
+              const assignableRoles = roles.filter((role) => role.assignable && !assignedRoleIds.has(role.id));
               return (
                 <article key={user.id} className="rounded-xl border border-slate-200 p-4">
                   <div className="flex flex-wrap items-start justify-between gap-2">
