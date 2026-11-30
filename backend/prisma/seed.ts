@@ -34,6 +34,7 @@ async function main() {
     { name: 'users.manage', description: 'Manage users and roles' },
     { name: 'roles.manage', description: 'Manage roles and role permissions' },
     { name: 'branches.view', description: 'View branches within the administrator’s authorized scope' },
+    { name: 'branches.manage', description: 'Create and update branches at global scope' },
   ];
 
   for (const permission of permissions) {
