@@ -527,6 +527,8 @@ describe('requirePermission PostgreSQL integration', () => {
     const body = await response.json();
     const names = body.data.map((role) => role.name);
     assert.ok(names.includes(`Branch Test Role ${suffix}`));
+    const branchRoleResult = body.data.find((role) => role.name === `Branch Test Role ${suffix}`);
+    assert.equal(branchRoleResult.assignable, true);
     assert.ok(!names.includes(`Global Test Role ${suffix}`));
     assert.ok(!names.includes(`Global Grant Role ${suffix}`));
     for (const role of body.data) {
