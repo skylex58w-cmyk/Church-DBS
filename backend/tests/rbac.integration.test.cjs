@@ -522,19 +522,30 @@ describe('requirePermission PostgreSQL integration', () => {
   });
 
   it('limits a branch administrator role list to global and active-branch grants', async () => {
-    const response = await get('/admin/roles', tokenFor(branchUser), { 'x-branch-id': String(branchA.id) });
-    assert.equal(response.status, 200);
-    const body = await response.json();
-    const names = body.data.map((role) => role.name);
-    assert.ok(names.includes(`Branch Test Role ${suffix}`));
-    const branchRoleResult = body.data.find((role) => role.name === `Branch Test Role ${suffix}`);
-    assert.equal(branchRoleResult.assignable, true);
-    assert.ok(!names.includes(`Global Test Role ${suffix}`));
-    assert.ok(!names.includes(`Global Grant Role ${suffix}`));
-    for (const role of body.data) {
-      for (const grant of role.rolePermission) {
-        assert.ok(grant.branchId === null || grant.branchId === branchA.id);
+    const crossScopeRole = await prisma.role.create({ data: { name: `Cross Scope Role ${suffix}` } });
+    await prisma.rolePermission.createMany({ data: [
+      { roleId: crossScopeRole.id, permissionId: memberPermissions[0].id, branchId: branchA.id },
+      { roleId: crossScopeRole.id, permissionId: memberPermissions[0].id, branchId: branchB.id },
+    ] });
+    try {
+      const response = await get('/admin/roles', tokenFor(branchUser), { 'x-branch-id': String(branchA.id) });
+      assert.equal(response.status, 200);
+      const body = await response.json();
+      const names = body.data.map((role) => role.name);
+      assert.ok(names.includes(`Branch Test Role ${suffix}`));
+      const branchRoleResult = body.data.find((role) => role.name === `Branch Test Role ${suffix}`);
+      assert.equal(branchRoleResult.assignable, true);
+      const crossScopeResult = body.data.find((role) => role.id === crossScopeRole.id);
+      assert.equal(crossScopeResult.assignable, false);
+      assert.ok(!names.includes(`Global Test Role ${suffix}`));
+      assert.ok(!names.includes(`Global Grant Role ${suffix}`));
+      for (const role of body.data) {
+        for (const grant of role.rolePermission) {
+          assert.ok(grant.branchId === null || grant.branchId === branchA.id);
+        }
       }
+    } finally {
+      await prisma.role.delete({ where: { id: crossScopeRole.id } });
     }
   });
 
