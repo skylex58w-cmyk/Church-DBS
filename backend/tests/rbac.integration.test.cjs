@@ -1017,7 +1017,7 @@ describe('branch finance transaction workflow', () => {
     assert.equal(rejectedBody.approvedById, globalUser.id);
 
     const outOfBranch = await get(`/finance/${financeWorkflowApproved.id}`, tokenFor(branchUser), { 'x-branch-id': String(branchB.id) });
-    assert.equal(outOfBranch.status, 404);
+    assert.equal(outOfBranch.status, 403);
 
     const invalidAmount = await fetch(`${baseUrl}/finance`, {
       method: 'POST',
