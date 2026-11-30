@@ -366,6 +366,35 @@ describe('requirePermission PostgreSQL integration', () => {
     assert.ok(!body.data.some((member) => member.id === memberInB.id));
   });
 
+  it('returns paginated attendance history and totals for a member in the active branch', async () => {
+    const fixture = await prisma.attendanceRecord.create({
+      data: { sessionId: attendanceInA.id, memberId: memberInA.id, status: 'LATE' },
+    });
+    try {
+      const response = await get(`/members/${memberInA.id}/attendance?page=1&pageSize=10`, tokenFor(branchUser), { 'x-branch-id': String(branchA.id) });
+      assert.equal(response.status, 200);
+      const body = await response.json();
+      assert.equal(body.data.totalRecords, 1);
+      assert.deepEqual(body.data.statusCounts, { PRESENT: 0, ABSENT: 0, LATE: 1, EXCUSED: 0 });
+      assert.equal(body.data.records.length, 1);
+      assert.equal(body.data.records[0].status, 'LATE');
+      assert.equal(body.data.records[0].session.id, attendanceInA.id);
+      assert.deepEqual(body.data.pagination, { page: 1, pageSize: 10, totalRecords: 1, totalPages: 1 });
+    } finally {
+      await prisma.attendanceRecord.delete({ where: { id: fixture.id } });
+    }
+  });
+
+  it('does not expose attendance history for a member in another branch', async () => {
+    const response = await get(`/members/${memberInB.id}/attendance`, tokenFor(branchUser), { 'x-branch-id': String(branchA.id) });
+    assert.equal(response.status, 404);
+  });
+
+  it('rejects invalid member attendance-history pagination', async () => {
+    const response = await get(`/members/${memberInA.id}/attendance?page=0`, tokenFor(branchUser), { 'x-branch-id': String(branchA.id) });
+    assert.equal(response.status, 400);
+  });
+
   it('returns a member profile only within the active branch', async () => {
     const response = await get(`/members/${memberInA.id}`, tokenFor(branchUser), { 'x-branch-id': String(branchA.id) });
     assert.equal(response.status, 200);
