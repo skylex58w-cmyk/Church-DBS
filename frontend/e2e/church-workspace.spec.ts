@@ -1,0 +1,148 @@
+import { expect, test, type Page, type Route } from "@playwright/test";
+
+const apiPattern = "**/api/v1/**";
+
+function envelope(data: unknown, status = 200) {
+  return {
+    status,
+    contentType: "application/json",
+    body: JSON.stringify(status >= 400
+      ? { success: false, error: { code: "TEST_ERROR", message: typeof data === "string" ? data : "Request failed" } }
+      : { success: true, data }),
+  };
+}
+
+async function installApi(page: Page, initiallyAuthenticated = false) {
+  let authenticated = initiallyAuthenticated;
+  let transactions: Array<Record<string, unknown>> = [];
+  const branchRequests: Array<{ path: string; method: string; branchId: string | null }> = [];
+
+  await page.route(apiPattern, async (route: Route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname.replace("/api/v1", "");
+    const method = request.method();
+    const branchId = request.headers()["x-branch-id"] || null;
+    branchRequests.push({ path, method, branchId });
+
+    const respond = (data: unknown, status = 200) => route.fulfill(envelope(data, status));
+
+    if (path === "/auth/refresh" && method === "POST") {
+      if (!authenticated) return respond("No active session", 401);
+      return respond({ token: "e2e-access-token", tokenType: "Bearer", expiresIn: "15m", refreshTokenExpiresIn: 604800 });
+    }
+    if (path === "/auth/login" && method === "POST") {
+      authenticated = true;
+      return respond({ token: "e2e-access-token", tokenType: "Bearer", expiresIn: "15m", refreshTokenExpiresIn: 604800 });
+    }
+    if (path === "/auth/logout" && method === "POST") {
+      authenticated = false;
+      return respond({ loggedOut: true });
+    }
+    if (path === "/auth/me" && method === "GET") {
+      return respond({
+        id: 10,
+        email: "admin@example.test",
+        fullName: "E2E Administrator",
+        roleAssignments: [
+          { branchId: 1, branch: { id: 1, name: "Central Branch", code: "CENTRAL" }, role: { id: 1, name: "Administrator", description: null } },
+          { branchId: 2, branch: { id: 2, name: "North Branch", code: "NORTH" }, role: { id: 1, name: "Administrator", description: null } },
+        ],
+      });
+    }
+    if (path === "/branches" && method === "GET") {
+      return respond([
+        { id: 1, name: "Central Branch", code: "CENTRAL", createdAt: "2026-01-01T00:00:00.000Z" },
+        { id: 2, name: "North Branch", code: "NORTH", createdAt: "2026-01-02T00:00:00.000Z" },
+      ]);
+    }
+    if (path === "/dashboard/summary" && method === "GET") {
+      return respond({
+        members: { total: 42, active: 38, inactive: 4, newThisMonth: 3 },
+        attendance: { sessionsThisMonth: 4, latestService: null },
+      });
+    }
+    if (path === "/dashboard/trends" && method === "GET") {
+      return respond({ range: { from: "2026-07-01", to: "2026-12-01" }, attendanceIncluded: false, months: [] });
+    }
+    if (path === "/finance" && method === "GET") return respond(transactions);
+    if (path === "/finance/summary" && method === "GET") {
+      return respond({
+        currency: "NGN",
+        approvedIncomeAmount: "0.00",
+        approvedExpenseAmount: "0.00",
+        netApprovedAmount: "0.00",
+        pendingAmount: "0.00",
+        approvedIncomeCount: 0,
+        approvedExpenseCount: 0,
+        pendingCount: transactions.length,
+        rejectedCount: 0,
+        transactionCount: transactions.length,
+      });
+    }
+    if (path === "/finance" && method === "POST") {
+      const body = request.postDataJSON() as Record<string, unknown>;
+      const created = {
+        id: 701,
+        type: body.type,
+        category: body.category,
+        amount: body.amount,
+        currency: "NGN",
+        description: body.description ?? null,
+        reference: body.reference ?? null,
+        transactionDate: `${body.transactionDate}T00:00:00.000Z`,
+        status: "PENDING",
+        rejectionReason: null,
+        recordedBy: { id: 10, fullName: "E2E Administrator", email: "admin@example.test" },
+        approvedBy: null,
+        approvedAt: null,
+      };
+      transactions = [created, ...transactions];
+      return respond(created);
+    }
+    return respond(`Unhandled test API route: ${method} ${path}`, 404);
+  });
+
+  return { branchRequests };
+}
+
+test("unauthenticated visitors are redirected away from dashboard modules", async ({ page }) => {
+  await installApi(page);
+  await page.goto("/dashboard/finance");
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole("heading", { name: "Sign in to your account" })).toBeVisible();
+});
+
+test("administrator can sign in, navigate modules, record finance and retain branch selection", async ({ page }) => {
+  const { branchRequests } = await installApi(page);
+
+  await page.goto("/login");
+  await page.getByLabel("Email address").fill("admin@example.test");
+  await page.getByLabel("Password").fill("valid-test-password");
+  await page.getByRole("button", { name: "Sign in" }).click();
+
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page.getByRole("heading", { name: "Dashboard overview" })).toBeVisible();
+  await expect(page.getByText("E2E Administrator")).toBeVisible();
+
+  await page.getByRole("link", { name: "Finance", exact: true }).click();
+  await expect(page).toHaveURL(/\/dashboard\/finance$/);
+  await expect(page.getByRole("heading", { name: "Finance management" })).toBeVisible();
+
+  await page.getByLabel(/Category/).fill("Tithes");
+  await page.getByLabel(/Amount/).fill("15000.00");
+  await page.getByLabel(/Transaction date/).fill("2026-12-01");
+  await page.getByLabel("Reference").fill("E2E-RECEIPT-01");
+  await page.getByRole("button", { name: "Submit for approval" }).click();
+
+  await expect(page.getByRole("status")).toContainText("Transaction recorded and submitted for approval.");
+  await expect(page.getByText("Tithes")).toBeVisible();
+  await expect(page.getByText("PENDING")).toBeVisible();
+
+  await page.getByLabel("Active branch").selectOption("2");
+  await expect.poll(() => branchRequests.some((item) => item.path === "/finance" && item.method === "GET" && item.branchId === "2")).toBe(true);
+
+  await page.reload();
+  await expect(page.getByLabel("Active branch")).toHaveValue("2");
+  await expect(page.getByRole("heading", { name: "Finance management" })).toBeVisible();
+});
