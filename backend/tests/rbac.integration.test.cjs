@@ -42,6 +42,7 @@ let assignableRole;
 let globalGrantRole;
 let elevatedBranchRole;
 let elevatedPermission;
+let permissionLifecycleRole;
 let globalUser;
 let branchUser;
 let branchA;
@@ -91,6 +92,12 @@ before(async () => {
   await prisma.rolePermission.create({ data: { roleId: globalGrantRole.id, permissionId: manageRolesPermission.id } });
   elevatedPermission = await prisma.permission.create({ data: { name: `test.elevated.${suffix}` } });
   await prisma.rolePermission.create({ data: { roleId: elevatedBranchRole.id, permissionId: elevatedPermission.id, branchId: branchA.id } });
+  permissionLifecycleRole = await prisma.role.create({ data: { name: `Permission Lifecycle Role ${suffix}` } });
+  await prisma.rolePermission.createMany({ data: [
+    { roleId: permissionLifecycleRole.id, permissionId: memberPermissions[0].id, branchId: branchA.id },
+    { roleId: permissionLifecycleRole.id, permissionId: memberPermissions[0].id, branchId: branchB.id },
+    { roleId: permissionLifecycleRole.id, permissionId: memberPermissions[1].id },
+  ] });
 
   await prisma.rolePermission.createMany({ data: [
     { roleId: globalRole.id, permissionId: permission.id },
@@ -162,6 +169,7 @@ after(async () => {
   if (assignableRole) await prisma.role.delete({ where: { id: assignableRole.id } });
   if (globalGrantRole) await prisma.role.delete({ where: { id: globalGrantRole.id } });
   if (elevatedBranchRole) await prisma.role.delete({ where: { id: elevatedBranchRole.id } });
+  if (permissionLifecycleRole) await prisma.role.delete({ where: { id: permissionLifecycleRole.id } });
   await prisma.permission.deleteMany({ where: { name: `test.elevated.${suffix}` } });
   await prisma.role.deleteMany({ where: { name: { in: [`Global Test Role ${suffix}`, `Branch Test Role ${suffix}`] } } });
   await prisma.permission.deleteMany({ where: { name: permissionName } });
@@ -547,6 +555,53 @@ describe('requirePermission PostgreSQL integration', () => {
     } finally {
       await prisma.role.delete({ where: { id: crossScopeRole.id } });
     }
+  });
+
+
+  it('prevents a branch administrator from revoking a permission grant in another branch', async () => {
+    const response = await fetch(`${baseUrl}/admin/roles/${permissionLifecycleRole.id}/permissions/${memberPermissions[0].id}?branchId=${branchB.id}`, {
+      method: 'DELETE',
+      headers: { authorization: `Bearer ${tokenFor(branchUser)}`, 'x-branch-id': String(branchA.id) },
+    });
+    assert.equal(response.status, 403);
+    assert.ok(await prisma.rolePermission.findFirst({
+      where: { roleId: permissionLifecycleRole.id, permissionId: memberPermissions[0].id, branchId: branchB.id },
+    }));
+  });
+
+  it('prevents a branch administrator from revoking a global permission grant', async () => {
+    const response = await fetch(`${baseUrl}/admin/roles/${permissionLifecycleRole.id}/permissions/${memberPermissions[1].id}`, {
+      method: 'DELETE',
+      headers: { authorization: `Bearer ${tokenFor(branchUser)}`, 'x-branch-id': String(branchA.id) },
+    });
+    assert.equal(response.status, 403);
+    assert.ok(await prisma.rolePermission.findFirst({
+      where: { roleId: permissionLifecycleRole.id, permissionId: memberPermissions[1].id, branchId: null },
+    }));
+  });
+
+  it('revokes a permission grant within the administrator branch scope', async () => {
+    const response = await fetch(`${baseUrl}/admin/roles/${permissionLifecycleRole.id}/permissions/${memberPermissions[0].id}?branchId=${branchA.id}`, {
+      method: 'DELETE',
+      headers: { authorization: `Bearer ${tokenFor(branchUser)}`, 'x-branch-id': String(branchA.id) },
+    });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.data.revoked, true);
+    assert.equal(body.data.branchId, branchA.id);
+    assert.equal(await prisma.rolePermission.count({
+      where: { roleId: permissionLifecycleRole.id, permissionId: memberPermissions[0].id, branchId: branchA.id },
+    }), 0);
+  });
+
+  it('prevents an administrator from revoking roles.manage from a role assigned to their own account', async () => {
+    const rolesManage = await prisma.permission.findUnique({ where: { name: manageRolesPermissionName } });
+    const assignment = await prisma.userRole.findFirst({ where: { userId: branchUser.id, branchId: branchA.id }, select: { roleId: true } });
+    const response = await fetch(`${baseUrl}/admin/roles/${assignment.roleId}/permissions/${rolesManage.id}?branchId=${branchA.id}`, {
+      method: 'DELETE',
+      headers: { authorization: `Bearer ${tokenFor(branchUser)}`, 'x-branch-id': String(branchA.id) },
+    });
+    assert.equal(response.status, 409);
   });
 
   it('allows a global role manager to assign a global role', async () => {
