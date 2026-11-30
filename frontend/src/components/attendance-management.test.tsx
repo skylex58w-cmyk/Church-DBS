@@ -53,7 +53,8 @@ describe("AttendanceManagement", () => {
     expect(mocks.apiRequest).toHaveBeenCalledWith("/attendance", {
       method: "GET", headers: { "X-Branch-Id": "8" },
     }, "access-token");
-    expect(await screen.findByLabelText("Attendance status for Ada James")).toHaveValue("PRESENT");
+    const statusSelect = await screen.findByLabelText("Attendance status for Ada James");
+    await waitFor(() => expect(statusSelect).toHaveValue("PRESENT"));
   });
 
   it("generates and displays a branch-scoped date-range report", async () => {
@@ -68,7 +69,7 @@ describe("AttendanceManagement", () => {
     expect(mocks.apiRequest).toHaveBeenCalledWith("/attendance/report?from=2026-11-01&to=2026-11-30", {
       method: "GET", headers: { "X-Branch-Id": "8" },
     }, "access-token");
-    expect(screen.getByText("Sunday Service")).toBeInTheDocument();
+    expect(screen.getAllByText("Sunday Service")).toHaveLength(2);
   });
 
   it("rejects a reversed report date range without making a report request", async () => {
