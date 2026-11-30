@@ -15,6 +15,7 @@ All endpoints are mounted under `/api/v1/members` and require a bearer access to
 | GET | `/transfers/report` | `members.view` | Return incoming/outgoing transfer totals and a paginated branch-scoped transfer audit list (default 25, maximum 100 per page; accepts `page` and `pageSize`) |
 | GET | `/transfers/report/export` | `members.view` | Download all branch-related transfer audit records as a CSV file |
 | POST | `/:memberId/status` | `members.status.update` | Change membership status through the audited status workflow |
+| GET | `/:memberId/attendance?page=1&pageSize=25` | `members.view` | Return branch-scoped attendance history, status totals, and pagination for a member |
 | GET | `/:memberId/status-history` | `members.view` | Read the member's immutable status-change history |
 | GET | `/export` | `members.view` | Return all member records in the active branch for CSV export |
 | GET | `/:memberId` | `members.view` | Read one member profile in the active branch |
@@ -23,6 +24,10 @@ All endpoints are mounted under `/api/v1/members` and require a bearer access to
 | POST | `/:memberId/transfer` | `members.transfer` | Transfer a member to another authorized branch |\n| GET | `/:memberId/transfers` | `members.view` | Read transfer history for a member record in the active branch |
 
 The server assigns the branch from the authenticated request context. A submitted `branchId` in a create payload is ignored. Read and update queries include both member ID and active branch ID; a record in another branch is reported as not found. This avoids exposing whether an out-of-scope member ID exists.
+
+## Attendance history
+
+`GET /:memberId/attendance` returns attendance records for a member only when that member belongs to the authenticated active branch. Each record includes the service session title, date, service type, saved status, and mark timestamp. The response includes overall PRESENT, ABSENT, LATE, and EXCUSED totals plus server-side pagination (`page` defaults to 1; `pageSize` defaults to 25 and is limited to 100). Invalid pagination values return HTTP 400. A member from another branch is returned as not found; attendance from another branch is never exposed.
 
 ## Membership report
 
