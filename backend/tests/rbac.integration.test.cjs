@@ -367,10 +367,13 @@ describe('requirePermission PostgreSQL integration', () => {
   });
 
   it('returns paginated attendance history and totals for a member in the active branch', async () => {
-    const fixture = await prisma.attendanceRecord.create({
-      data: { sessionId: attendanceInA.id, memberId: memberInA.id, status: 'LATE' },
+    const historySession = await prisma.attendanceSession.create({
+      data: { branchId: branchA.id, title: 'Member history fixture', serviceDate: new Date('2026-11-23') },
     });
     try {
+      await prisma.attendanceRecord.create({
+        data: { sessionId: historySession.id, memberId: memberInA.id, status: 'LATE' },
+      });
       const response = await get(`/members/${memberInA.id}/attendance?page=1&pageSize=10`, tokenFor(branchUser), { 'x-branch-id': String(branchA.id) });
       assert.equal(response.status, 200);
       const body = await response.json();
@@ -378,10 +381,10 @@ describe('requirePermission PostgreSQL integration', () => {
       assert.deepEqual(body.data.statusCounts, { PRESENT: 0, ABSENT: 0, LATE: 1, EXCUSED: 0 });
       assert.equal(body.data.records.length, 1);
       assert.equal(body.data.records[0].status, 'LATE');
-      assert.equal(body.data.records[0].session.id, attendanceInA.id);
+      assert.equal(body.data.records[0].session.id, historySession.id);
       assert.deepEqual(body.data.pagination, { page: 1, pageSize: 10, totalRecords: 1, totalPages: 1 });
     } finally {
-      await prisma.attendanceRecord.delete({ where: { id: fixture.id } });
+      await prisma.attendanceSession.delete({ where: { id: historySession.id } });
     }
   });
 
