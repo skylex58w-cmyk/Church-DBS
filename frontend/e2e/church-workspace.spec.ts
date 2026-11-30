@@ -205,7 +205,7 @@ test("member and attendance modules load records within the active branch", asyn
   const { branchRequests } = await installApi(page, true);
 
   await page.goto("/dashboard/members");
-  await expect(page.getByRole("heading", { name: "Member management" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Member directory" })).toBeVisible();
   await expect(page.getByText("Ada James")).toBeVisible();
 
   await page.getByRole("link", { name: "Attendance", exact: true }).click();
