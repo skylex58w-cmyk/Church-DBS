@@ -30,6 +30,7 @@ const financePermissionNames = ['finance.record', 'finance.approve'];
 let financePermissions = [];
 let financeInB;
 let financeInA;
+let financeRejectedInA;
 let attendancePermissions = [];
 let attendanceInA;
 let attendanceInB;
@@ -159,6 +160,7 @@ after(async () => {
   if (server) await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   // Remove finance rows before users because recorder/approver relations use RESTRICT.
   if (financeInA) await prisma.financeTransaction.delete({ where: { id: financeInA.id } });
+  if (financeRejectedInA) await prisma.financeTransaction.delete({ where: { id: financeRejectedInA.id } });
   if (financeInB) await prisma.financeTransaction.delete({ where: { id: financeInB.id } });
   if (memberInA || memberInB) await prisma.memberStatusChange.deleteMany({ where: { memberId: { in: [memberInA?.id, memberInB?.id].filter(Boolean) } } });
   if (memberInA) await prisma.memberTransfer.deleteMany({ where: { OR: [{ sourceMemberId: memberInA.id }, ...(transferDestinationMember ? [{ destinationMemberId: transferDestinationMember.id }] : [])] } });
@@ -908,5 +910,118 @@ describe('requirePermission PostgreSQL integration', () => {
     assert.equal(response.status, 200);
     const assignment = await prisma.userRole.findFirst({ where: { userId: targetUser.id, roleId: assignableRole.id, branchId: branchA.id } });
     assert.equal(assignment, null);
+  });
+});
+
+
+describe('branch finance transaction workflow', () => {
+  it('records pending transactions, enforces branch scope and supports approval and rejection', async () => {
+    const headers = {
+      authorization: `Bearer ${tokenFor(branchUser)}`,
+      'x-branch-id': String(branchA.id),
+      'content-type': 'application/json',
+    };
+    const createPayload = {
+      type: 'INCOME',
+      category: 'Tithes',
+      amount: '12500.50',
+      transactionDate: '2026-11-30',
+      reference: `FIN-${suffix}`,
+      branchId: branchB.id,
+      recordedById: globalUser.id,
+      status: 'APPROVED',
+      approvedById: globalUser.id,
+    };
+
+    const created = await fetch(`${baseUrl}/finance`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(createPayload),
+    });
+    assert.equal(created.status, 201);
+    financeInA = (await created.json()).data;
+    assert.equal(financeInA.branchId, branchA.id);
+    assert.equal(financeInA.recordedById, branchUser.id);
+    assert.equal(financeInA.status, 'PENDING');
+    assert.equal(financeInA.approvedById, null);
+    assert.equal(financeInA.amount, '12500.50');
+
+    const selfApproval = await fetch(`${baseUrl}/finance/${financeInA.id}/decision`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ decision: 'APPROVE' }),
+    });
+    assert.equal(selfApproval.status, 403);
+    assert.equal((await prisma.financeTransaction.findUnique({ where: { id: financeInA.id } })).status, 'PENDING');
+
+    const approved = await fetch(`${baseUrl}/finance/${financeInA.id}/decision`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${tokenFor(globalUser)}`,
+        'x-branch-id': String(branchA.id),
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ decision: 'APPROVE' }),
+    });
+    assert.equal(approved.status, 200);
+    const approvedBody = (await approved.json()).data;
+    assert.equal(approvedBody.status, 'APPROVED');
+    assert.equal(approvedBody.approvedById, globalUser.id);
+    assert.ok(approvedBody.approvedAt);
+
+    const duplicateDecision = await fetch(`${baseUrl}/finance/${financeInA.id}/decision`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${tokenFor(globalUser)}`,
+        'x-branch-id': String(branchA.id),
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ decision: 'REJECT', reason: 'Duplicate decision' }),
+    });
+    assert.equal(duplicateDecision.status, 409);
+
+    const rejectedCreate = await fetch(`${baseUrl}/finance`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ ...createPayload, type: 'EXPENSE', category: 'Utilities', amount: '2500.00', reference: `EXP-${suffix}` }),
+    });
+    assert.equal(rejectedCreate.status, 201);
+    financeRejectedInA = (await rejectedCreate.json()).data;
+
+    const missingReason = await fetch(`${baseUrl}/finance/${financeRejectedInA.id}/decision`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${tokenFor(globalUser)}`,
+        'x-branch-id': String(branchA.id),
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ decision: 'REJECT', reason: '  ' }),
+    });
+    assert.equal(missingReason.status, 400);
+
+    const rejected = await fetch(`${baseUrl}/finance/${financeRejectedInA.id}/decision`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${tokenFor(globalUser)}`,
+        'x-branch-id': String(branchA.id),
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ decision: 'REJECT', reason: 'Receipt is incomplete' }),
+    });
+    assert.equal(rejected.status, 200);
+    const rejectedBody = (await rejected.json()).data;
+    assert.equal(rejectedBody.status, 'REJECTED');
+    assert.equal(rejectedBody.rejectionReason, 'Receipt is incomplete');
+    assert.equal(rejectedBody.approvedById, globalUser.id);
+
+    const outOfBranch = await get(`/finance/${financeInA.id}`, tokenFor(branchUser), { 'x-branch-id': String(branchB.id) });
+    assert.equal(outOfBranch.status, 404);
+
+    const invalidAmount = await fetch(`${baseUrl}/finance`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ ...createPayload, amount: '-10.00' }),
+    });
+    assert.equal(invalidAmount.status, 400);
   });
 });
