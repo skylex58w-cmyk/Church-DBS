@@ -2,7 +2,7 @@
 
 ## Frontend
 
-The dashboard now includes branch-scoped User and role management and Role permissions panels.
+The dashboard includes branch-scoped User and role management and Role permissions panels. Accounts with a global role assignment also see a separate Global role permissions panel, which calls the API without a branch header.
 
 Administrators with `users.manage` can:
 - List accounts assigned to the selected branch.
@@ -15,6 +15,8 @@ Administrators with `roles.manage` can additionally:
 - Revoke a role assignment for the selected branch.
 - Grant permissions to a role in the selected branch, subject to server-side delegation checks.
 - Revoke a role's branch-specific permission grants. Global grants are displayed read-only in the branch workspace.
+
+Global administrators with a global role assignment can use the separate global editor to grant or revoke church-wide permissions. It displays branch-specific grants read-only. Global grants can affect every branch where the role is assigned, so the editor explicitly distinguishes global from branch-specific scope. The backend still enforces `roles.manage`, permission-delegation authority, and self-lockout protection; the presence of a global role assignment alone does not authorize changes.
 
 Global role assignments are displayed as global and cannot be revoked from a branch-scoped workspace. The API remains authoritative for all access checks.
 
@@ -53,5 +55,5 @@ The integration suite covers branch-scoped user visibility, visibility of unassi
 
 - There is no password reset or account deactivation workflow yet.
 - User creation does not send an invitation or password-reset email; the administrator must communicate the initial credential through a secure channel.
-- Global permission grants are currently displayed read-only in the branch workspace; a separate global-scope administration experience is not yet implemented.
+- Global role assignment management (creating/revoking global user-role assignments) is not yet exposed in the frontend.
 - Branch creation, editing, and deactivation are not implemented.
