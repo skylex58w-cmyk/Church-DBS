@@ -124,8 +124,10 @@ router.patch('/:branchId', requirePermission('branches.manage') as any, async (r
   }
   const name = req.body?.name === undefined ? undefined : branchNameInput(req.body.name);
   const code = branchInput(req.body?.code);
-  if ((req.body?.name !== undefined && name === null) || !code.valid ||
-      (name === undefined && code.value === undefined)) {
+  if (req.body?.name !== undefined && name === null) {
+    return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Branch name must contain 1–120 characters' } });
+  }
+  if (!code.valid || (name === undefined && code.value === undefined)) {
     return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Provide a valid branch name or code to update' } });
   }
   try {
