@@ -510,8 +510,15 @@ describe('requirePermission PostgreSQL integration', () => {
     const body = await response.json();
     const ids = body.data.map((user) => user.id);
     assert.ok(ids.includes(branchUser.id));
+    // Newly created accounts have no role yet; branch administrators must be
+    // able to see them so they can make the first scoped role assignment.
+    assert.ok(ids.includes(targetUser.id));
     assert.ok(!ids.includes(otherBranchUser.id));
     assert.ok(!ids.includes(globalUser.id));
+    const unassigned = body.data.find((user) => user.id === targetUser.id);
+    assert.deepEqual(unassigned.roles, []);
+    const assigned = body.data.find((user) => user.id === branchUser.id);
+    assert.ok(assigned.roles.some((assignment) => assignment.branchId === branchA.id));
   });
 
   it('limits a branch administrator role list to global and active-branch grants', async () => {
