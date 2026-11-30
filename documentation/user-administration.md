@@ -37,9 +37,11 @@ Accounts assigned only to other branches and accounts with only global assignmen
 A role is assignable only when all its grants are at the requested scope and the administrator already holds every permission being delegated. The assignment endpoint repeats these checks server-side.
 
 - `POST /users/:userId/roles` assigns a role at the active branch scope.
+- `POST /admin/roles/:roleId/permissions` grants a permission at the requested scope.
+- `DELETE /admin/roles/:roleId/permissions/:permissionId?branchId=<id>` revokes a permission grant. Omit `branchId` only when targeting a global grant.
 - `DELETE /users/:userId/roles/:roleId?branchId=<id>` revokes an assignment at the specified branch scope.
 
-Branch-scoped administrators cannot create or revoke global assignments or modify another branch. Global administrators can operate at the requested branch scope when their permission grants authorize it.
+Branch-scoped administrators cannot create or revoke global grants or modify another branch. Global administrators can operate at the requested branch scope when their permission grants authorize it. The revocation endpoint returns 404 when the exact role/permission/scope grant does not exist and prevents an administrator from removing `roles.manage` from a role assigned to their own account at that scope.
 
 ## Validation
 
@@ -49,5 +51,5 @@ The integration suite covers branch-scoped user visibility, visibility of unassi
 
 - There is no password reset or account deactivation workflow yet.
 - User creation does not send an invitation or password-reset email; the administrator must communicate the initial credential through a secure channel.
-- The role-permission editor remains incomplete. The current permission API supports grants but does not expose a complete grant-revocation lifecycle.
+- A frontend role-permission editor is not yet implemented. The backend now supports both permission grants and scoped revocation; revocation is protected against cross-branch access and direct self-lockout of `roles.manage`.
 - Branch creation, editing, and deactivation are not implemented.
