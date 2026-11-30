@@ -55,8 +55,12 @@ function WorkspaceState({ children }: { children: React.ReactNode }) {
         setCurrentUser(user);
         try {
           const all = await apiRequest<Branch[]>("/branches", { method: "GET" }, accessToken);
-          if (active) setBranches(all);
-          return;
+          if (all.length) {
+            if (active) setBranches(all);
+            return;
+          }
+          // An empty global catalogue response may indicate branch-scoped visibility;
+          // continue and resolve branches from the account's explicit assignments.
         } catch {
           // Branch-scoped accounts are resolved against each assigned branch below.
         }
@@ -89,10 +93,19 @@ function WorkspaceState({ children }: { children: React.ReactNode }) {
       setActiveBranchId("");
       return;
     }
-    setActiveBranchId((current) => branches.some((branch) => String(branch.id) === current)
-      ? current
-      : String(branches[0].id));
-  }, [branches]);
+    const storageKey = currentUser ? `church-dbs:active-branch:${currentUser.id}` : null;
+    const saved = storageKey ? window.sessionStorage.getItem(storageKey) : null;
+    setActiveBranchId((current) => {
+      if (current && branches.some((branch) => String(branch.id) === current)) return current;
+      if (saved && branches.some((branch) => String(branch.id) === saved)) return saved;
+      return String(branches[0].id);
+    });
+  }, [branches, currentUser]);
+
+  useEffect(() => {
+    if (!currentUser || !activeBranchId || !branches.some((branch) => String(branch.id) === activeBranchId)) return;
+    window.sessionStorage.setItem(`church-dbs:active-branch:${currentUser.id}`, activeBranchId);
+  }, [currentUser, activeBranchId, branches]);
 
   const value = useMemo(() => ({
     accessToken: accessToken || "",
