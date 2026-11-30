@@ -38,7 +38,15 @@ router.get('/roles', requirePermission('roles.manage') as any, async (req: Admin
       },
       orderBy: { name: 'asc' },
     });
-    return res.json({ success: true, data: roles });
+    const assignableRoles = roles.map((role) => ({
+      ...role,
+      // The same delegation rules are applied by POST /users/:userId/roles.
+      // Mark roles that can actually be assigned by this administrator at this scope.
+      assignable: role.rolePermission.every((grant) =>
+        grant.branchId === branchId && req.user!.permissions.includes(grant.permission.name)
+      ),
+    }));
+    return res.json({ success: true, data: assignableRoles });
   } catch {
     return res.status(500).json({
       success: false,
