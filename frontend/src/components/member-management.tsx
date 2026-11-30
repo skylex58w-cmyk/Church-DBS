@@ -24,6 +24,7 @@ type TransferResult = { kind: "SUCCESS"; transfer: TransferHistory; destinationM
 type TransferReportRecord = { id: number; sourceMemberId: number; destinationMemberId: number; reason: string | null; transferredAt: string; sourceBranch: { id: number; name: string }; destinationBranch: { id: number; name: string }; transferredBy: { id: number; fullName: string | null; email: string }; sourceMember: { firstName: string; lastName: string }; destinationMember: { firstName: string; lastName: string } };
 type TransferReport = { outgoing: number; incoming: number; total: number; records: TransferReportRecord[]; pagination: { page: number; pageSize: number; totalRecords: number; totalPages: number }; generatedAt: string };
 type StatusChange = { id: number; previousStatus: string; newStatus: string; reason: string | null; changedAt: string; changedBy: { id: number; fullName: string | null; email: string } };
+type MemberAttendance = { totalRecords: number; statusCounts: Record<"PRESENT" | "ABSENT" | "LATE" | "EXCUSED", number>; records: Array<{ id: number; status: "PRESENT" | "ABSENT" | "LATE" | "EXCUSED"; markedAt: string; session: { id: number; title: string; serviceDate: string; serviceType: string | null } }>; pagination: { page: number; pageSize: number; totalRecords: number; totalPages: number } };
 
 type MemberReport = {
   total: number;
@@ -71,6 +72,8 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
   const [transferring, setTransferring] = useState(false);
   const [transferHistory, setTransferHistory] = useState<TransferHistory[]>([]);
   const [statusHistory, setStatusHistory] = useState<StatusChange[]>([]);
+  const [attendanceHistory, setAttendanceHistory] = useState<MemberAttendance | null>(null);
+  const [attendanceHistoryLoading, setAttendanceHistoryLoading] = useState(false);
   const [statusReason, setStatusReason] = useState("");
   const [statusUpdating, setStatusUpdating] = useState(false);
   const [profile, setProfile] = useState<Member | null>(null);
@@ -134,6 +137,7 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
       setReport(null);
       setProfile(null);
       setTransferHistory([]);
+      setAttendanceHistory(null);
       setTransferReport(null);
       setTransferReportError("");
       setTransferReportLoading(true);
@@ -179,12 +183,14 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
         method: "GET", headers: branchHeaders,
       }, accessToken);
       setProfile(data);
-      const [history, changes] = await Promise.all([
+      const [history, changes, attendance] = await Promise.all([
         apiRequest<TransferHistory[]>(`/members/${memberId}/transfers`, { method: "GET", headers: branchHeaders }, accessToken),
         apiRequest<StatusChange[]>(`/members/${memberId}/status-history`, { method: "GET", headers: branchHeaders }, accessToken),
+        apiRequest<MemberAttendance>(`/members/${memberId}/attendance?page=1&pageSize=10`, { method: "GET", headers: branchHeaders }, accessToken),
       ]);
       setTransferHistory(history);
       setStatusHistory(changes);
+      setAttendanceHistory(attendance);
       setStatusReason("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to load member profile.");
@@ -193,6 +199,21 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
     }
   }
 
+
+  async function loadAttendanceHistory(memberId: number, page: number) {
+    setAttendanceHistoryLoading(true);
+    setError("");
+    try {
+      const data = await apiRequest<MemberAttendance>(`/members/${memberId}/attendance?page=${page}&pageSize=10`, {
+        method: "GET", headers: branchHeaders,
+      }, accessToken);
+      setAttendanceHistory(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to load attendance history.");
+    } finally {
+      setAttendanceHistoryLoading(false);
+    }
+  }
 
   async function submitStatusChange(status: "ACTIVE" | "INACTIVE" | "DECEASED") {
     if (!profile) return;
@@ -599,6 +620,45 @@ export function MemberManagement({ branchId, accessToken }: { branchId: string; 
               </ol>
             </div>
           )}
+          {profile && attendanceHistory && (
+            <div className="mt-5 border-t border-slate-200 pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-sm font-semibold">Attendance history</h4>
+                <p className="text-xs text-slate-500">{attendanceHistory.totalRecords} recorded sessions</p>
+              </div>
+              <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {(["PRESENT", "ABSENT", "LATE", "EXCUSED"] as const).map((status) => (
+                  <div key={status} className="rounded-lg bg-white p-2">
+                    <p className="text-xs text-slate-500">{status.charAt(0) + status.slice(1).toLowerCase()}</p>
+                    <p className="text-lg font-semibold">{attendanceHistory.statusCounts[status]}</p>
+                  </div>
+                ))}
+              </div>
+              {attendanceHistory.records.length > 0 ? (
+                <ol className="mt-3 space-y-2 text-sm">
+                  {attendanceHistory.records.map((record) => (
+                    <li key={record.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white p-3">
+                      <div>
+                        <p className="font-medium">{record.session.title}</p>
+                        <p className="mt-1 text-xs text-slate-500">{new Date(record.session.serviceDate).toLocaleDateString()} {record.session.serviceType ? `· ${record.session.serviceType}` : ""}</p>
+                      </div>
+                      <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium">{record.status.charAt(0) + record.status.slice(1).toLowerCase()}</span>
+                    </li>
+                  ))}
+                </ol>
+              ) : <p className="mt-3 text-sm text-slate-500">No attendance records have been saved for this member.</p>}
+              {attendanceHistory.pagination.totalPages > 1 && (
+                <div className="mt-3 flex items-center justify-between">
+                  <p className="text-xs text-slate-500">Page {attendanceHistory.pagination.page} of {attendanceHistory.pagination.totalPages}</p>
+                  <div className="flex gap-2">
+                    <button type="button" disabled={attendanceHistoryLoading || attendanceHistory.pagination.page <= 1} onClick={() => void loadAttendanceHistory(profile.id, attendanceHistory.pagination.page - 1)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs disabled:opacity-40">Previous</button>
+                    <button type="button" disabled={attendanceHistoryLoading || attendanceHistory.pagination.page >= attendanceHistory.pagination.totalPages} onClick={() => void loadAttendanceHistory(profile.id, attendanceHistory.pagination.page + 1)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs disabled:opacity-40">Next</button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {profile && transferHistory.length > 0 && (
             <div className="mt-5 border-t border-slate-200 pt-4">
               <h4 className="text-sm font-semibold">Branch transfer history</h4>
