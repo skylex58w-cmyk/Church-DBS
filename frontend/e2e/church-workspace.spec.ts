@@ -209,7 +209,7 @@ test("member and attendance modules load records within the active branch", asyn
   await expect(page.getByText("Ada James")).toBeVisible();
 
   await page.getByRole("link", { name: "Attendance", exact: true }).click();
-  await expect(page).toHaveURL(/\\/dashboard\\/attendance$/);
+  await expect(page).toHaveURL(/\/dashboard\/attendance$/);
   await expect(page.getByRole("heading", { name: "Attendance management" })).toBeVisible();
   await expect(page.getByText("Sunday Service").first()).toBeVisible();
   await expect(page.getByText("Ada James")).toBeVisible();
