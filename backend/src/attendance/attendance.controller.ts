@@ -79,6 +79,76 @@ router.post(
   },
 );
 
+router.get('/report', requirePermission('attendance.view') as any, async (req: AttendanceRequest, res) => {
+  const branchId = activeBranch(req, res);
+  if (branchId === null) return;
+
+  const from = typeof req.query.from === 'string' ? req.query.from : '';
+  const to = typeof req.query.to === 'string' ? req.query.to : '';
+  const validDate = (value: string) => {
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false;
+    const parsed = new Date(`${value}T00:00:00.000Z`);
+    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+  };
+  if (!validDate(from) || !validDate(to) || from > to) {
+    return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Provide valid from and to dates in YYYY-MM-DD format, with from not later than to' } });
+  }
+
+  const startDate = new Date(`${from}T00:00:00.000Z`);
+  const endExclusive = new Date(`${to}T00:00:00.000Z`);
+  endExclusive.setUTCDate(endExclusive.getUTCDate() + 1);
+  const dateScope = { branchId, serviceDate: { gte: startDate, lt: endExclusive } };
+
+  try {
+    const [sessions, groupedRecords] = await Promise.all([
+      prisma.attendanceSession.findMany({
+        where: dateScope,
+        select: { id: true, title: true, serviceDate: true, serviceType: true, _count: { select: { records: true } } },
+        orderBy: [{ serviceDate: 'desc' }, { id: 'desc' }],
+      }),
+      prisma.attendanceRecord.groupBy({
+        by: ['sessionId', 'status'],
+        where: { session: { is: dateScope } },
+        _count: { _all: true },
+      }),
+    ]);
+
+    const statusCounts: Record<typeof STATUSES[number], number> = {
+      PRESENT: 0, ABSENT: 0, LATE: 0, EXCUSED: 0,
+    };
+    const perSession = new Map<number, Record<typeof STATUSES[number], number>>();
+    for (const row of groupedRecords) {
+      if (!STATUSES.includes(row.status as typeof STATUSES[number])) continue;
+      const status = row.status as typeof STATUSES[number];
+      statusCounts[status] += row._count._all;
+      const counts = perSession.get(row.sessionId) ?? { PRESENT: 0, ABSENT: 0, LATE: 0, EXCUSED: 0 };
+      counts[status] = row._count._all;
+      perSession.set(row.sessionId, counts);
+    }
+    const totalMarked = Object.values(statusCounts).reduce((sum, count) => sum + count, 0);
+    return res.json({
+      success: true,
+      data: {
+        from, to,
+        totalSessions: sessions.length,
+        totalMarked,
+        statusCounts,
+        sessions: sessions.map((session) => ({
+          id: session.id,
+          title: session.title,
+          serviceDate: session.serviceDate,
+          serviceType: session.serviceType,
+          markedCount: session._count.records,
+          statusCounts: perSession.get(session.id) ?? { PRESENT: 0, ABSENT: 0, LATE: 0, EXCUSED: 0 },
+        })),
+      },
+    });
+  } catch (error) {
+    console.error('Attendance report failed', error);
+    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Unable to generate attendance report' } });
+  }
+});
+
 router.get('/:sessionId', requirePermission('attendance.view') as any, async (req: AttendanceRequest, res) => {
   const branchId = activeBranch(req, res);
   const sessionId = positiveId(req.params.sessionId);
