@@ -114,7 +114,7 @@ export function AttendanceManagement({ branchId, accessToken }: { branchId: stri
     if (!report) return;
     const safeCell = (value: string | number) => {
       let text = String(value);
-      if (/^[\\s]*[=+@-]/.test(text)) text = `'${text}`;
+      if (/^[\s]*[=+@-]/.test(text)) text = `'${text}`;
       return `"${text.replace(/"/g, '""')}"`;
     };
     const rows: Array<Array<string | number>> = [
@@ -136,8 +136,8 @@ export function AttendanceManagement({ branchId, accessToken }: { branchId: stri
       ["Late", report.statusCounts.LATE],
       ["Excused", report.statusCounts.EXCUSED],
     ];
-    const csv = rows.map((row) => row.map(safeCell).join(",")).join("\\r\\n");
-    const blob = new Blob(["\\uFEFF", csv], { type: "text/csv;charset=utf-8;" });
+    const csv = rows.map((row) => row.map(safeCell).join(",")).join("\r\n");
+    const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
