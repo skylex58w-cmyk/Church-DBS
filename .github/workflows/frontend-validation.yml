@@ -39,6 +39,9 @@ jobs:
       - name: Install exactly from lockfile
         run: npm ci --no-audit --no-fund
 
+      - name: Run frontend component tests
+        run: npm test -- --run
+
       - name: Type-check frontend
         run: npm run typecheck
 
