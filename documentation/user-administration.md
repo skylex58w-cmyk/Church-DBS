@@ -2,7 +2,7 @@
 
 ## Frontend
 
-The dashboard now includes a branch-scoped User and role management panel.
+The dashboard now includes branch-scoped User and role management and Role permissions panels.
 
 Administrators with `users.manage` can:
 - List accounts assigned to the selected branch.
@@ -13,6 +13,8 @@ Administrators with `roles.manage` can additionally:
 - View roles available at the selected scope.
 - Assign an eligible role to an account for the selected branch.
 - Revoke a role assignment for the selected branch.
+- Grant permissions to a role in the selected branch, subject to server-side delegation checks.
+- Revoke a role's branch-specific permission grants. Global grants are displayed read-only in the branch workspace.
 
 Global role assignments are displayed as global and cannot be revoked from a branch-scoped workspace. The API remains authoritative for all access checks.
 
@@ -51,5 +53,5 @@ The integration suite covers branch-scoped user visibility, visibility of unassi
 
 - There is no password reset or account deactivation workflow yet.
 - User creation does not send an invitation or password-reset email; the administrator must communicate the initial credential through a secure channel.
-- A frontend role-permission editor is not yet implemented. The backend now supports both permission grants and scoped revocation; revocation is protected against cross-branch access and direct self-lockout of `roles.manage`.
+- Global permission grants are currently displayed read-only in the branch workspace; a separate global-scope administration experience is not yet implemented.
 - Branch creation, editing, and deactivation are not implemented.
