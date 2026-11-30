@@ -121,6 +121,8 @@ before(async () => {
   memberInB = await prisma.member.create({ data: { branchId: branchB.id, firstName: 'Ben', lastName: 'BranchB' } });
   attendanceInA = await prisma.attendanceSession.create({ data: { branchId: branchA.id, title: 'Sunday Service', serviceDate: new Date('2026-11-22') } });
   attendanceInB = await prisma.attendanceSession.create({ data: { branchId: branchB.id, title: 'Sunday Service', serviceDate: new Date('2026-11-22') } });
+  await prisma.attendanceRecord.create({ data: { sessionId: attendanceInA.id, memberId: memberInA.id, status: 'PRESENT' } });
+  await prisma.attendanceRecord.create({ data: { sessionId: attendanceInB.id, memberId: memberInB.id, status: 'ABSENT' } });
   financeInB = await prisma.financeTransaction.create({ data: { branchId: branchB.id, type: 'INCOME', category: 'Tithe', amount: '5000.00', transactionDate: new Date('2026-11-22'), recordedById: otherBranchUser.id } });
 
   const app = express();
@@ -173,6 +175,29 @@ after(async () => {
 });
 
 describe('requirePermission PostgreSQL integration', () => {
+
+  it('generates a date-range attendance report scoped to the active branch', async () => {
+    const response = await get('/attendance/report?from=2026-11-22&to=2026-11-22', tokenFor(branchUser), { 'x-branch-id': String(branchA.id) });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.data.from, '2026-11-22');
+    assert.equal(body.data.to, '2026-11-22');
+    assert.equal(body.data.totalSessions, 1);
+    assert.equal(body.data.totalMarked, 1);
+    assert.deepEqual(body.data.statusCounts, { PRESENT: 1, ABSENT: 0, LATE: 0, EXCUSED: 0 });
+    assert.equal(body.data.sessions.length, 1);
+    assert.equal(body.data.sessions[0].id, attendanceInA.id);
+    assert.equal(body.data.sessions[0].statusCounts.PRESENT, 1);
+    assert.ok(!body.data.sessions.some((session) => session.id === attendanceInB.id));
+  });
+
+  it('rejects invalid and reversed attendance report date ranges', async () => {
+    const invalid = await get('/attendance/report?from=2026-02-30&to=2026-11-22', tokenFor(branchUser), { 'x-branch-id': String(branchA.id) });
+    assert.equal(invalid.status, 400);
+    const reversed = await get('/attendance/report?from=2026-11-23&to=2026-11-22', tokenFor(branchUser), { 'x-branch-id': String(branchA.id) });
+    assert.equal(reversed.status, 400);
+  });
+
 
   it('lists only financial transactions belonging to the active branch', async () => {
     const response = await get('/finance', tokenFor(branchUser), { 'x-branch-id': String(branchA.id) });
