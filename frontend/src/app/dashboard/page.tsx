@@ -8,6 +8,7 @@ import { apiRequest } from "@/lib/api";
 import { MemberManagement } from "@/components/member-management";
 import { AttendanceManagement } from "@/components/attendance-management";
 import { FinanceManagement } from "@/components/finance-management";
+import { UserManagement } from "@/components/user-management";
 
 type Branch = { id: number; name: string; code: string | null; createdAt: string };
 
@@ -339,6 +340,7 @@ function DashboardContent() {
         {accessToken && activeBranchId && <MemberManagement branchId={activeBranchId} accessToken={accessToken} />}
         {accessToken && activeBranchId && <AttendanceManagement branchId={activeBranchId} accessToken={accessToken} />}
         {accessToken && activeBranchId && <FinanceManagement branchId={activeBranchId} accessToken={accessToken} />}
+        {accessToken && activeBranchId && <UserManagement branchId={activeBranchId} accessToken={accessToken} />}
 
         <div className="mt-8 rounded-2xl border border-slate-200 bg-white p-6">
           <h2 className="text-lg font-semibold">Branch-scoped workspace</h2>
