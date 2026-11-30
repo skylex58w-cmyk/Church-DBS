@@ -120,6 +120,7 @@ before(async () => {
     { roleId: branchRole.id, permissionId: manageRolesPermission.id, branchId: branchA.id },
     { roleId: branchRole.id, permissionId: manageUsersPermission.id, branchId: branchA.id },
     { roleId: branchRole.id, permissionId: viewBranchesPermission.id, branchId: branchA.id },
+    { roleId: branchRole.id, permissionId: manageBranchesPermission.id, branchId: branchA.id },
     ...memberPermissions.map((permission) => ({ roleId: branchRole.id, permissionId: permission.id, branchId: branchA.id })),
     ...attendancePermissions.map((permission) => ({ roleId: branchRole.id, permissionId: permission.id, branchId: branchA.id })),
     ...financePermissions.map((permission) => ({ roleId: branchRole.id, permissionId: permission.id, branchId: branchA.id })),
@@ -220,6 +221,21 @@ describe('global branch administration', () => {
       body: JSON.stringify({ name: `Unauthorized Branch ${suffix}` }),
     });
     assert.equal(response.status, 403);
+  });
+
+  it('rejects branch updates from branch-scoped authorization context even with branches.manage', async () => {
+    const response = await fetch(`${baseUrl}/branches/${branchA.id}`, {
+      method: 'PATCH',
+      headers: {
+        authorization: `Bearer ${tokenFor(branchUser)}`,
+        'content-type': 'application/json',
+        'x-branch-id': String(branchA.id),
+      },
+      body: JSON.stringify({ name: `Attempted Rename ${suffix}` }),
+    });
+    assert.equal(response.status, 403);
+    const unchanged = await prisma.branch.findUnique({ where: { id: branchA.id }, select: { name: true } });
+    assert.equal(unchanged.name, `Test Branch A ${suffix}`);
   });
 
   it('validates branch creation fields and rejects duplicate branch codes', async () => {
