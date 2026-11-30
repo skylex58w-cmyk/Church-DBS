@@ -41,7 +41,7 @@ const user = {
 describe("DashboardWorkspaceLayout", () => {
   beforeEach(() => {
     window.sessionStorage.clear();
-    mocks.useAuth.mockReturnValue({ accessToken: "test-access-token", logout: vi.fn() });
+    mocks.useAuth.mockReturnValue({ accessToken: "test-access-token", isLoading: false, isAuthenticated: true, logout: vi.fn() });
     mocks.usePathname.mockReturnValue("/dashboard/members");
     mocks.apiRequest.mockImplementation(async (path: string) => {
       if (path === "/auth/me") return user;
