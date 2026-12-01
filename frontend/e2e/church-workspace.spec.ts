@@ -128,7 +128,7 @@ async function installApi(page: Page, initiallyAuthenticated = false) {
       const session = attendanceSessions.find((item) => item.id === Number(path.split("/")[2]));
       return respond({ ...session, records: attendanceRecords });
     }
-    if (/^\\/attendance\\/\\d+\\/records$/.test(path) && method === "PUT") {
+    if (/^\/attendance\/\d+\/records$/.test(path) && method === "PUT") {
       const body = request.postDataJSON() as { records: Array<{ memberId: number; status: string }> };
       attendanceRecords = body.records.map((record, index) => ({
         id: 900 + index, memberId: record.memberId, status: record.status,
@@ -149,7 +149,7 @@ async function installApi(page: Page, initiallyAuthenticated = false) {
       return respond([{ id: 2, name: "Attendance Clerk", description: null, assignable: true, rolePermission: roleGrants }]);
     }
     if (path === "/admin/permissions" && method === "GET") return respond(permissions);
-    if (/^\\/users\\/\\d+\\/roles$/.test(path) && method === "POST") {
+    if (/^\/users\/\d+\/roles$/.test(path) && method === "POST") {
       const userId = Number(path.split("/")[2]);
       const body = request.postDataJSON() as { roleId: number; branchId: number };
       const assignment = {
@@ -160,7 +160,7 @@ async function installApi(page: Page, initiallyAuthenticated = false) {
       users = users.map((user) => user.id === userId ? { ...user, roles: [...(user.roles as Array<Record<string, unknown>>), assignment] } : user);
       return respond(assignment);
     }
-    if (/^\\/admin\\/roles\\/\\d+\\/permissions$/.test(path) && method === "POST") {
+    if (/^\/admin\/roles\/\d+\/permissions$/.test(path) && method === "POST") {
       const body = request.postDataJSON() as { permissionId: number; branchId: number | null };
       const permission = permissions.find((item) => item.id === body.permissionId)!;
       const grant = {
@@ -170,7 +170,7 @@ async function installApi(page: Page, initiallyAuthenticated = false) {
       roleGrants = [...roleGrants, grant];
       return respond(grant);
     }
-    if (/^\\/admin\\/roles\\/\\d+\\/permissions\\/\\d+$/.test(path) && method === "DELETE") {
+    if (/^\/admin\/roles\/\d+\/permissions\/\d+$/.test(path) && method === "DELETE") {
       const permissionId = Number(path.split("/").at(-1));
       roleGrants = roleGrants.filter((grant) => grant.permissionId !== permissionId);
       return respond({ revoked: true });
