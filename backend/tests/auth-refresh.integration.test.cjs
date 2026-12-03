@@ -260,6 +260,32 @@ describe('refresh-token session lifecycle', () => {
     assert.equal(record.revokedAt, null, 'blocked cross-origin requests must not mutate the session');
   });
 
+  it('blocks suspended accounts from login, profile access and refresh, revoking active sessions', async () => {
+    const login = await post('/auth/login', { email, password });
+    assert.equal(login.status, 200);
+    const accessToken = (await login.json()).data.token;
+    const refreshToken = cookieFrom(login);
+    const hash = tokenHash(refreshToken);
+
+    await prisma.user.update({ where: { id: user.id }, data: { isActive: false, disabledAt: new Date() } });
+    try {
+      const disabledLogin = await post('/auth/login', { email, password });
+      assert.equal(disabledLogin.status, 401);
+      assert.equal((await disabledLogin.json()).error.code, 'AUTH_FAILED');
+
+      const profile = await get('/auth/me', accessToken);
+      assert.equal(profile.status, 401);
+
+      const refresh = await postCookie('/auth/refresh', refreshToken);
+      assert.equal(refresh.status, 401);
+      assert.equal((await refresh.json()).error.code, 'ACCOUNT_DISABLED');
+      const record = await prisma.refreshToken.findUnique({ where: { tokenHash: hash } });
+      assert.ok(record.revokedAt, 'suspension must revoke the presented refresh session');
+    } finally {
+      await prisma.user.update({ where: { id: user.id }, data: { isActive: true, disabledAt: null } });
+    }
+  });
+
   it('rejects malformed refresh-token input', async () => {
     const response = await postCookie('/auth/refresh', 'short');
     assert.equal(response.status, 400);
