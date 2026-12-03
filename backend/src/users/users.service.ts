@@ -7,8 +7,9 @@ export default class UsersService {
   async findAll(branchId?: number | null) {
     const scoped = branchId !== undefined && branchId !== null;
     return prisma.user.findMany({
-      // Include unassigned accounts so a branch administrator can assign their
-      // first branch role. Accounts assigned only to other branches stay hidden.
+      // Include unassigned accounts and accounts holding a global, permissionless
+      // placeholder role so a branch administrator can complete first assignment.
+      // Globally privileged accounts and accounts assigned only elsewhere stay hidden.
       where: scoped ? {
         OR: [
           { roles: { some: { branchId } } },
@@ -45,7 +46,7 @@ export default class UsersService {
 
   async accountVisibleInScope(userId: number, branchId: number | null) {
     const user = await prisma.user.findFirst({
-      where: { id: userId, ...(branchId === null ? {} : { OR: [{ roles: { some: { branchId } } }, { roles: { some: { branchId: null } } }, { roles: { none: {} } }] }) },
+      where: { id: userId, ...(branchId === null ? {} : { OR: [{ roles: { some: { branchId } } }, { roles: { some: { branchId: null, role: { rolePermission: { none: {} } } } } }, { roles: { none: {} } }] }) },
       select: { id: true },
     });
     return Boolean(user);
