@@ -176,7 +176,8 @@ async function installApi(page: Page, initiallyAuthenticated = false) {
       return respond({ revoked: true });
     }
     if (path === "/finance" && method === "GET") return respond(transactions);
-if (path.startsWith("/finance/") && path.endsWith("/decision") && method === "POST" && /^\\/finance\\/\\d+\\/decision$/.test(path)) {
+    const decisionPath = path.split("/");
+    if (decisionPath.length === 4 && decisionPath[1] === "finance" && Number.isInteger(Number(decisionPath[2])) && decisionPath[2] !== "" && decisionPath[3] === "decision" && method === "POST") {
       const transactionId = Number(path.split("/")[2]);
       const body = request.postDataJSON() as { decision: "APPROVE" | "REJECT"; reason?: string };
       transactions = transactions.map((row) => row.id === transactionId
