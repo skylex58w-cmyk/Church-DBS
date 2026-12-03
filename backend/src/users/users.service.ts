@@ -12,6 +12,7 @@ export default class UsersService {
       where: scoped ? {
         OR: [
           { roles: { some: { branchId } } },
+          { roles: { some: { branchId: null } } },
           { roles: { none: {} } },
         ],
       } : undefined,
@@ -44,7 +45,7 @@ export default class UsersService {
 
   async accountVisibleInScope(userId: number, branchId: number | null) {
     const user = await prisma.user.findFirst({
-      where: { id: userId, ...(branchId === null ? {} : { OR: [{ roles: { some: { branchId } } }, { roles: { none: {} } }] }) },
+      where: { id: userId, ...(branchId === null ? {} : { OR: [{ roles: { some: { branchId } } }, { roles: { some: { branchId: null } } }, { roles: { none: {} } }] }) },
       select: { id: true },
     });
     return Boolean(user);
