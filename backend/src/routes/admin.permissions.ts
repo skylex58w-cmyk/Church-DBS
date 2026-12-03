@@ -29,7 +29,7 @@ router.get('/roles', requirePermission('roles.manage') as any, async (req: Admin
     const branchId = req.user.branchId;
     const scopeFilter = branchId === null ? undefined : { OR: [{ branchId: null }, { branchId }] };
     const roles = await prisma.role.findMany({
-      where: branchId === null ? undefined : { rolePermission: { some: { branchId } } },
+      where: branchId === null ? undefined : { rolePermission: { some: { OR: [{ branchId: null }, { branchId }] } } },
       include: {
         rolePermission: {
           where: scopeFilter,
