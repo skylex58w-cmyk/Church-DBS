@@ -432,14 +432,20 @@ describe('requirePermission PostgreSQL integration', () => {
     const body = await response.json();
     assert.equal(body.data.months.length, 6);
     assert.equal(body.data.attendanceIncluded, true);
-    const currentMonth = new Date().toISOString().slice(0, 7);
-    const current = body.data.months.find((item) => item.month === currentMonth);
-    assert.ok(current);
-    assert.equal(current.newMembers, 1);
-    assert.equal(current.cumulativeMembers, 1);
-    assert.equal(current.sessions, 1);
-    assert.equal(current.present, 1);
-    assert.equal(current.absent, 0);
+    const memberMonth = new Date(memberInA.createdAt).toISOString().slice(0, 7);
+    const memberTrend = body.data.months.find((item) => item.month === memberMonth);
+    assert.ok(memberTrend);
+    assert.equal(memberTrend.newMembers, 1);
+    assert.equal(memberTrend.cumulativeMembers, 1);
+
+    // Attendance fixture deliberately uses a historical service date. Assert
+    // against that month rather than assuming it falls in the current month.
+    const attendanceMonth = attendanceInA.serviceDate.toISOString().slice(0, 7);
+    const attendanceTrend = body.data.months.find((item) => item.month === attendanceMonth);
+    assert.ok(attendanceTrend);
+    assert.equal(attendanceTrend.sessions, 1);
+    assert.equal(attendanceTrend.present, 1);
+    assert.equal(attendanceTrend.absent, 0);
   });
 
 
