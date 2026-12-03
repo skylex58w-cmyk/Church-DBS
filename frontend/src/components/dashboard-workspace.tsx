@@ -16,6 +16,7 @@ type CurrentUser = {
     branchId: number | null;
     branch: { id: number; name: string; code: string | null } | null;
     role: { id: number; name: string; description: string | null };
+    permissions: string[];
   }>;
 };
 type WorkspaceValue = {
