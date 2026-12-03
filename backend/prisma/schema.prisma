@@ -21,6 +21,7 @@ model User {
   approvedTransactions FinanceTransaction[] @relation("FinanceApprovedBy")
   memberTransfers MemberTransfer[]
   memberStatusChanges MemberStatusChange[]
+  @@index([isActive])
 }
 
 model Branch {
