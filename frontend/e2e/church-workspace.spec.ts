@@ -176,6 +176,15 @@ async function installApi(page: Page, initiallyAuthenticated = false) {
       return respond({ revoked: true });
     }
     if (path === "/finance" && method === "GET") return respond(transactions);
+    if (/^\\/finance\\/\\d+\\/decision$/.test(path) && method === "POST") {
+      const transactionId = Number(path.split("/")[2]);
+      const body = request.postDataJSON() as { decision: "APPROVE" | "REJECT"; reason?: string };
+      transactions = transactions.map((row) => row.id === transactionId
+        ? { ...row, status: body.decision === "APPROVE" ? "APPROVED" : "REJECTED", rejectionReason: body.reason ?? null }
+        : row);
+      const updated = transactions.find((row) => row.id === transactionId);
+      return respond(updated ?? "Transaction not found", updated ? 200 : 404);
+    }
     if (path === "/finance/summary" && method === "GET") {
       return respond({
         currency: "NGN",
@@ -344,4 +353,32 @@ test("administrator creates a user, assigns a branch role and manages a branch p
   expect(branchRequests.some((item) => item.path === "/users" && item.method === "POST" && item.branchId === "1")).toBe(true);
   expect(branchRequests.some((item) => item.path === "/users/20/roles" && item.method === "POST" && item.branchId === "1")).toBe(true);
   expect(branchRequests.some((item) => item.path === "/admin/roles/2/permissions" && item.method === "POST" && item.branchId === "1")).toBe(true);
+});
+
+test("finance clerk rejects a pending transaction with an audited reason", async ({ page }) => {
+  await installApi(page, true);
+  let decisionPayload: unknown = null;
+
+  await page.route(apiPattern, async (route: Route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === "/api/v1/finance/701/decision" && request.method() === "POST") {
+      decisionPayload = request.postDataJSON();
+    }
+    await route.fallback();
+  });
+
+  await page.goto("/dashboard/finance");
+  await expect(page.getByRole("heading", { name: "Finance management" })).toBeVisible();
+  await page.getByLabel(/Category/).fill("Building Fund");
+  await page.getByLabel(/Amount/).fill("2500");
+  await page.getByLabel(/Transaction date/).fill("2026-12-02");
+  await page.getByRole("button", { name: "Submit for approval" }).click();
+  await expect(page.getByText("Building Fund")).toBeVisible();
+
+  await page.getByLabel("Rejection reason for transaction 701").fill("Receipt details are incomplete.");
+  await page.getByRole("button", { name: "Reject" }).click();
+  await expect(page.getByRole("status")).toContainText("Transaction rejected.");
+  await expect(page.getByRole("row").filter({ hasText: "Building Fund" }).getByText("REJECTED")).toBeVisible();
+  expect(decisionPayload).toEqual({ decision: "REJECT", reason: "Receipt details are incomplete." });
 });
