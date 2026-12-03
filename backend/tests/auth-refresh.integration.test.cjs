@@ -114,6 +114,47 @@ describe('refresh-token session lifecycle', () => {
     assert.equal(Object.hasOwn(body.data, 'passwordHash'), false);
   });
 
+  it('returns permissions limited to each role assignment scope', async () => {
+    const branchA = await prisma.branch.create({ data: { name: `Auth scope A ${suffix}`, code: `AUTH-A-${suffix}` } });
+    const branchB = await prisma.branch.create({ data: { name: `Auth scope B ${suffix}`, code: `AUTH-B-${suffix}` } });
+    const role = await prisma.role.create({ data: { name: `Auth scope role ${suffix}` } });
+    const globalPermission = await prisma.permission.create({ data: { name: `auth.scope.global.${suffix}` } });
+    const branchPermission = await prisma.permission.create({ data: { name: `auth.scope.branch.${suffix}` } });
+    const otherBranchPermission = await prisma.permission.create({ data: { name: `auth.scope.other.${suffix}` } });
+
+    try {
+      await prisma.rolePermission.createMany({ data: [
+        { roleId: role.id, permissionId: globalPermission.id, branchId: null },
+        { roleId: role.id, permissionId: branchPermission.id, branchId: branchA.id },
+        { roleId: role.id, permissionId: otherBranchPermission.id, branchId: branchB.id },
+      ] });
+      await prisma.userRole.createMany({ data: [
+        { userId: user.id, roleId: role.id, branchId: null },
+        { userId: user.id, roleId: role.id, branchId: branchA.id },
+      ] });
+
+      const login = await post('/auth/login', { email, password });
+      assert.equal(login.status, 200);
+      const accessToken = (await login.json()).data.token;
+      const response = await get('/auth/me', accessToken);
+      assert.equal(response.status, 200);
+      const assignments = (await response.json()).data.roleAssignments
+        .filter((assignment) => assignment.role.id === role.id);
+
+      const globalAssignment = assignments.find((assignment) => assignment.branchId === null);
+      const branchAssignment = assignments.find((assignment) => assignment.branchId === branchA.id);
+      assert.deepEqual(globalAssignment.permissions, [globalPermission.name]);
+      assert.deepEqual(branchAssignment.permissions, [branchPermission.name, globalPermission.name].sort());
+      assert.equal(branchAssignment.permissions.includes(otherBranchPermission.name), false);
+    } finally {
+      await prisma.userRole.deleteMany({ where: { userId: user.id, roleId: role.id } });
+      await prisma.rolePermission.deleteMany({ where: { roleId: role.id } });
+      await prisma.role.delete({ where: { id: role.id } });
+      await prisma.permission.deleteMany({ where: { id: { in: [globalPermission.id, branchPermission.id, otherBranchPermission.id] } } });
+      await prisma.branch.deleteMany({ where: { id: { in: [branchA.id, branchB.id] } } });
+    }
+  });
+
   it('rejects current-user requests without a valid bearer token', async () => {
     const response = await get('/auth/me', '');
     assert.equal(response.status, 401);
