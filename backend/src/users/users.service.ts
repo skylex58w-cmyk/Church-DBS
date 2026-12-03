@@ -13,7 +13,7 @@ export default class UsersService {
       where: scoped ? {
         OR: [
           { roles: { some: { branchId } } },
-          { roles: { some: { branchId: null } } },
+          { roles: { some: { branchId: null, role: { rolePermission: { none: {} } } } } },
           { roles: { none: {} } },
         ],
       } : undefined,
