@@ -23,6 +23,7 @@ let firstRefreshToken;
 let secondRefreshToken;
 let testRole;
 let testPermission;
+let createdTestPermission = false;
 
 function tokenHash(token) {
   return createHash('sha256').update(token, 'utf8').digest('hex');
@@ -67,7 +68,11 @@ before(async () => {
     data: { email, passwordHash: await bcrypt.hash(password, 4) },
   });
   testRole = await prisma.role.create({ data: { name: `Password reset test role ${suffix}` } });
-  testPermission = await prisma.permission.create({ data: { name: 'users.manage' } });
+  testPermission = await prisma.permission.findUnique({ where: { name: 'users.manage' } });
+  if (!testPermission) {
+    testPermission = await prisma.permission.create({ data: { name: 'users.manage' } });
+    createdTestPermission = true;
+  }
   await prisma.rolePermission.create({ data: { roleId: testRole.id, permissionId: testPermission.id, branchId: null } });
   await prisma.userRole.create({ data: { userId: user.id, roleId: testRole.id, branchId: null } });
   const app = express();
@@ -84,7 +89,7 @@ after(async () => {
   if (user) await prisma.userRole.deleteMany({ where: { userId: user.id } });
   if (testRole) await prisma.rolePermission.deleteMany({ where: { roleId: testRole.id } });
   if (testRole) await prisma.role.delete({ where: { id: testRole.id } });
-  if (testPermission) await prisma.permission.delete({ where: { id: testPermission.id } });
+  if (testPermission && createdTestPermission) await prisma.permission.delete({ where: { id: testPermission.id } });
   if (user) await prisma.user.delete({ where: { id: user.id } });
   await prisma.$disconnect();
 });
