@@ -42,6 +42,14 @@ export default class UsersService {
     return prisma.user.create({ data: { email, passwordHash: hash } });
   }
 
+  async accountVisibleInScope(userId: number, branchId: number | null) {
+    const user = await prisma.user.findFirst({
+      where: { id: userId, ...(branchId === null ? {} : { OR: [{ roles: { some: { branchId } } }, { roles: { none: {} } }] }) },
+      select: { id: true },
+    });
+    return Boolean(user);
+  }
+
   async setAccountStatus(userId: number, isActive: boolean) {
     return prisma.$transaction(async (tx) => {
       const user = await tx.user.update({
