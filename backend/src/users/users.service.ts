@@ -67,6 +67,23 @@ export default class UsersService {
     });
   }
 
+  async resetPassword(userId: number, password: string) {
+    const hash = await bcrypt.hash(password, 12);
+    return prisma.$transaction(async (tx) => {
+      const user = await tx.user.update({
+        where: { id: userId },
+        data: { passwordHash: hash },
+        select: { id: true, email: true },
+      });
+      // A password reset invalidates every session, including the current one.
+      await tx.refreshToken.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      return user;
+    });
+  }
+
   async findByEmail(email: string) {
     return prisma.user.findUnique({ where: { email } });
   }
