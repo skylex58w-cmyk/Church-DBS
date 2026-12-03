@@ -131,7 +131,7 @@ export function RolePermissionManagement({ branchId, accessToken }: { branchId: 
         <>
           <label className="mt-5 block max-w-xl text-sm font-medium">
             Role
-            <select value={selectedRoleId} onChange={(event) => setSelectedRoleId(event.target.value)} disabled={saving} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2">
+            <select aria-label="Role" value={selectedRoleId} onChange={(event) => setSelectedRoleId(event.target.value)} disabled={saving} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2">
               {roles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
             </select>
           </label>
