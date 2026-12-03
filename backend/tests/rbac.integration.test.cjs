@@ -638,8 +638,12 @@ describe('requirePermission PostgreSQL integration', () => {
       assert.equal(branchRoleResult.assignable, true);
       const crossScopeResult = body.data.find((role) => role.id === crossScopeRole.id);
       assert.equal(crossScopeResult.assignable, false);
-      assert.ok(!names.includes(`Global Test Role ${suffix}`));
-      assert.ok(!names.includes(`Global Grant Role ${suffix}`));
+      const globalOnlyRole = body.data.find((role) => role.id === globalGrantRole.id);
+      assert.ok(globalOnlyRole, 'roles with inherited global grants should be visible');
+      assert.equal(globalOnlyRole.assignable, false, 'branch administrators cannot assign a role containing a global grant');
+      const seededGlobalRole = body.data.find((role) => role.name === `Global Test Role ${suffix}`);
+      assert.ok(seededGlobalRole, 'global roles should remain visible for permission review');
+      assert.equal(seededGlobalRole.assignable, false);
       for (const role of body.data) {
         for (const grant of role.rolePermission) {
           assert.ok(grant.branchId === null || grant.branchId === branchA.id);
