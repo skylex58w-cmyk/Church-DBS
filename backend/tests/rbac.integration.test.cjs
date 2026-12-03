@@ -204,6 +204,14 @@ describe('branch directory visibility', () => {
     const visibleIds = globalBody.data.map((branch) => branch.id);
     assert.ok(visibleIds.includes(branchA.id));
     assert.ok(visibleIds.includes(branchB.id));
+
+    const ownBranch = await get(`/branches/${branchA.id}`, tokenFor(branchUser), { 'x-branch-id': String(branchA.id) });
+    assert.equal(ownBranch.status, 200);
+    const crossBranch = await get(`/branches/${branchB.id}`, tokenFor(branchUser), { 'x-branch-id': String(branchA.id) });
+    assert.equal(crossBranch.status, 403);
+
+    const globalLookup = await get(`/branches/${branchB.id}`, tokenFor(globalUser));
+    assert.equal(globalLookup.status, 200);
   });
 });
 
