@@ -203,7 +203,19 @@ router.get('/me', async (req, res) => {
           select: {
             branchId: true,
             branch: { select: { id: true, name: true, code: true } },
-            role: { select: { id: true, name: true, description: true } },
+            role: {
+              select: {
+                id: true,
+                name: true,
+                description: true,
+                rolePermission: {
+                  select: {
+                    branchId: true,
+                    permission: { select: { name: true } },
+                  },
+                },
+              },
+            },
           },
           orderBy: [{ branchId: 'asc' }, { roleId: 'asc' }],
         },
@@ -225,7 +237,18 @@ router.get('/me', async (req, res) => {
         roleAssignments: user.roles.map((assignment) => ({
           branchId: assignment.branchId,
           branch: assignment.branch,
-          role: assignment.role,
+          role: {
+            id: assignment.role.id,
+            name: assignment.role.name,
+            description: assignment.role.description,
+          },
+          // Expose only permissions effective at the assignment's own scope.
+          // The API remains authoritative and re-evaluates permissions per request.
+          permissions: Array.from(new Set(assignment.role.rolePermission
+            .filter((grant) => assignment.branchId === null
+              ? grant.branchId === null
+              : grant.branchId === null || grant.branchId === assignment.branchId)
+            .map((grant) => grant.permission.name))).sort(),
         })),
       },
     });
