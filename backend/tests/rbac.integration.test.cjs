@@ -719,6 +719,19 @@ describe('requirePermission PostgreSQL integration', () => {
     assert.equal(response.status, 201);
   });
 
+  it('denies a branch role manager from assigning a role with grants in another branch', async () => {
+    const response = await fetch(`${baseUrl}/users/${targetUser.id}/roles`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${tokenFor(branchUser)}`, 'x-branch-id': String(branchA.id), 'content-type': 'application/json' },
+      body: JSON.stringify({ roleId: permissionLifecycleRole.id, branchId: branchA.id }),
+    });
+    assert.equal(response.status, 403);
+    const assignment = await prisma.userRole.findFirst({
+      where: { userId: targetUser.id, roleId: permissionLifecycleRole.id, branchId: branchA.id },
+    });
+    assert.equal(assignment, null);
+  });
+
   it('denies a branch role manager from assigning a role with global permission grants', async () => {
     const response = await fetch(`${baseUrl}/users/${targetUser.id}/roles`, {
       method: 'POST', headers: { authorization: `Bearer ${tokenFor(branchUser)}`, 'x-branch-id': String(branchA.id), 'content-type': 'application/json' },
