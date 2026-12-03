@@ -17,6 +17,9 @@ const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const email = `auth-refresh-${suffix}@example.test`;
 const password = 'test-password-at-least-12-characters';
 let user;
+let adminUser;
+const adminEmail = `auth-admin-${suffix}@example.test`;
+const adminPassword = 'admin-password-at-least-12-characters';
 let server;
 let baseUrl;
 let firstRefreshToken;
@@ -67,6 +70,7 @@ before(async () => {
   user = await prisma.user.create({
     data: { email, passwordHash: await bcrypt.hash(password, 4) },
   });
+  adminUser = await prisma.user.create({ data: { email: adminEmail, passwordHash: await bcrypt.hash(adminPassword, 4) } });
   testRole = await prisma.role.create({ data: { name: `Password reset test role ${suffix}` } });
   testPermission = await prisma.permission.findUnique({ where: { name: 'users.manage' } });
   if (!testPermission) {
@@ -74,7 +78,7 @@ before(async () => {
     createdTestPermission = true;
   }
   await prisma.rolePermission.create({ data: { roleId: testRole.id, permissionId: testPermission.id, branchId: null } });
-  await prisma.userRole.create({ data: { userId: user.id, roleId: testRole.id, branchId: null } });
+  await prisma.userRole.create({ data: { userId: adminUser.id, roleId: testRole.id, branchId: null } });
   const app = express();
   app.use(express.json());
   app.use('/auth', authRouter);
@@ -86,10 +90,11 @@ before(async () => {
 
 after(async () => {
   if (server) await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
-  if (user) await prisma.userRole.deleteMany({ where: { userId: user.id } });
+  if (adminUser) await prisma.userRole.deleteMany({ where: { userId: adminUser.id } });
   if (testRole) await prisma.rolePermission.deleteMany({ where: { roleId: testRole.id } });
   if (testRole) await prisma.role.delete({ where: { id: testRole.id } });
   if (testPermission && createdTestPermission) await prisma.permission.delete({ where: { id: testPermission.id } });
+  if (adminUser) await prisma.user.delete({ where: { id: adminUser.id } });
   if (user) await prisma.user.delete({ where: { id: user.id } });
   await prisma.$disconnect();
 });
@@ -305,10 +310,12 @@ describe('refresh-token session lifecycle', () => {
 
 
   it('allows scoped administrators to reset passwords and revokes all refresh sessions', async () => {
-    const login = await post('/auth/login', { email, password });
+    const login = await post('/auth/login', { email: adminEmail, password: adminPassword });
     assert.equal(login.status, 200);
     const accessToken = (await login.json()).data.token;
-    const refreshToken = cookieFrom(login);
+    const targetLogin = await post('/auth/login', { email, password });
+    assert.equal(targetLogin.status, 200);
+    const refreshToken = cookieFrom(targetLogin);
     const hash = tokenHash(refreshToken);
     const nextPassword = 'new-test-password-at-least-12-chars';
 
