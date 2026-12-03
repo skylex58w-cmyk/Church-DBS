@@ -18,7 +18,9 @@ export default function AdministrationPage() {
       .flatMap((assignment) => assignment.permissions) ?? [],
   );
 
-  const canManageUsers = branchPermissions.has("users.manage") && branchPermissions.has("roles.manage");
+  // Account CRUD is governed by users.manage; role assignment has its own roles.manage gate.
+  // Keep the user screen available to account administrators who cannot delegate roles.
+  const canManageUsers = branchPermissions.has("users.manage");
   const canManageBranchRoles = branchPermissions.has("roles.manage");
   const canManageGlobalRoles = globalPermissions.has("roles.manage");
   const canManageBranches = globalPermissions.has("branches.manage");
