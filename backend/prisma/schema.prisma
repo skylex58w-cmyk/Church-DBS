@@ -12,6 +12,8 @@ model User {
   email        String     @unique
   fullName     String?
   passwordHash String
+  isActive     Boolean    @default(true)
+  disabledAt   DateTime?
   createdAt    DateTime   @default(now())
   roles        UserRole[]
   refreshTokens RefreshToken[]
