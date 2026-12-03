@@ -14,6 +14,8 @@ type RoleAssignment = {
 type ManagedUser = {
   id: number;
   email: string;
+  isActive: boolean;
+  disabledAt: string | null;
   createdAt: string;
   roles: RoleAssignment[];
 };
@@ -110,6 +112,29 @@ export function UserManagement({ branchId, accessToken }: { branchId: string; ac
     }
   }
 
+  async function changeAccountStatus(user: ManagedUser) {
+    const nextActive = !user.isActive;
+    if (!window.confirm(nextActive
+      ? `Reactivate ${user.email}? They will be able to sign in again.`
+      : `Suspend ${user.email}? This revokes active refresh sessions and blocks protected API requests.`)) return;
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      await apiRequest<{ id: number; isActive: boolean }>(`/users/${user.id}/status`, {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify({ isActive: nextActive }),
+      }, accessToken);
+      setNotice(nextActive ? "Account reactivated." : "Account suspended and refresh sessions revoked.");
+      await loadData();
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Unable to change account status.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function revokeRole(userId: number, roleId: number) {
     if (!window.confirm("Revoke this role assignment for the selected branch?")) return;
     setSaving(true);
@@ -181,9 +206,13 @@ export function UserManagement({ branchId, accessToken }: { branchId: string; ac
                       <p className="font-medium">{user.email}</p>
                       <p className="mt-1 text-xs text-slate-500">Account #{user.id} · Created {new Date(user.createdAt).toLocaleDateString()}</p>
                     </div>
-                    <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs text-slate-600">
-                      {branchAssignments.length ? `${branchAssignments.length} branch role(s)` : "No branch role"}
+                    <span className={`rounded-full px-2.5 py-1 text-xs ${user.isActive ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`}>
+                      {user.isActive ? "Active account" : "Suspended"}
                     </span>
+                    <button type="button" disabled={saving} onClick={() => void changeAccountStatus(user)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold disabled:opacity-60">
+                      {user.isActive ? "Suspend account" : "Reactivate account"}
+                    </button>
+
                   </div>
 
                   <div className="mt-3 space-y-2">
