@@ -191,6 +191,22 @@ after(async () => {
 });
 
 
+describe('branch directory visibility', () => {
+  it('limits a branch-scoped administrator to the active branch and lets global administrators list all branches', async () => {
+    const branchResponse = await get('/branches', tokenFor(branchUser), { 'x-branch-id': String(branchA.id) });
+    assert.equal(branchResponse.status, 200);
+    const branchBody = await branchResponse.json();
+    assert.deepEqual(branchBody.data.map((branch) => branch.id), [branchA.id]);
+
+    const globalResponse = await get('/branches', tokenFor(globalUser));
+    assert.equal(globalResponse.status, 200);
+    const globalBody = await globalResponse.json();
+    const visibleIds = globalBody.data.map((branch) => branch.id);
+    assert.ok(visibleIds.includes(branchA.id));
+    assert.ok(visibleIds.includes(branchB.id));
+  });
+});
+
 describe('global branch administration', () => {
   it('allows a global branch manager to create a branch and update its details', async () => {
     const created = await fetch(`${baseUrl}/branches`, {
