@@ -120,7 +120,7 @@ router.post(
 
     try {
       const user = await svc.findByEmail(req.body.email);
-      if (!user) {
+      if (!user || !user.isActive) {
         return res.status(401).json({
           success: false,
           error: { code: 'AUTH_FAILED', message: 'Invalid credentials' },
@@ -199,6 +199,7 @@ router.get('/me', async (req, res) => {
         id: true,
         email: true,
         fullName: true,
+        isActive: true,
         roles: {
           select: {
             branchId: true,
@@ -221,10 +222,10 @@ router.get('/me', async (req, res) => {
         },
       },
     });
-    if (!user) {
+    if (!user || !user.isActive) {
       return res.status(401).json({
         success: false,
-        error: { code: 'UNAUTHORIZED', message: 'User account is no longer available' },
+        error: { code: 'UNAUTHORIZED', message: 'User account is no longer available or is disabled' },
       });
     }
 
@@ -286,7 +287,7 @@ router.post('/refresh', async (req, res) => {
     const tokenHash = hashRefreshToken(presentedToken);
     const stored = await prisma.refreshToken.findUnique({
       where: { tokenHash },
-      include: { user: { select: { id: true, email: true } } },
+      include: { user: { select: { id: true, email: true, isActive: true } } },
     });
     if (!stored) {
       return res.status(401).json({
@@ -296,6 +297,11 @@ router.post('/refresh', async (req, res) => {
     }
 
     const now = new Date();
+    if (!stored.user.isActive) {
+      await prisma.refreshToken.updateMany({ where: { userId: stored.userId, revokedAt: null }, data: { revokedAt: now } });
+      clearRefreshCookie(res);
+      return res.status(401).json({ success: false, error: { code: 'ACCOUNT_DISABLED', message: 'This account is disabled; contact an administrator' } });
+    }
     if (stored.revokedAt) {
       // A previously rotated token was replayed. Revoke every still-active token
       // in the family so the stolen token cannot continue refreshing the session.
