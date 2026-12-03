@@ -42,6 +42,17 @@ describe("AdministrationPage permission visibility", () => {
     expect(screen.queryByTestId("branch-management")).not.toBeInTheDocument();
   });
 
+  it("shows user account management when users.manage is granted without roles.manage", () => {
+    workspace.state = {
+      ...workspace.state,
+      currentUser: { roleAssignments: [{ branchId: 8, permissions: ["users.manage"] }] },
+    };
+    render(<AdministrationPage />);
+    expect(screen.getByTestId("user-management")).toBeInTheDocument();
+    expect(screen.queryByTestId("branch-role-management")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("global-role-management")).not.toBeInTheDocument();
+  });
+
   it("does not infer global administration access from merely having a global role", () => {
     workspace.state = {
       ...workspace.state,
