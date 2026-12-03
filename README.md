@@ -40,6 +40,6 @@ The frontend calls the API at `NEXT_PUBLIC_API_URL` (default `http://localhost:3
 
 ## Current implementation boundary
 
-The frontend currently provides the sign-in flow, refresh-based session restoration, a protected dashboard shell, and logout. Church business modules are intentionally not presented as functional until their API endpoints, branch-isolation rules, permission checks, and integration tests exist.
+The current branch includes authenticated dashboard workflows for member records (including status history, transfers and reporting), attendance sessions and marking, finance recording and approval decisions, branch administration, user/role assignment, and scoped role-permission management. These screens use the API and carry the active branch context; backend authorization and integration coverage are maintained separately from frontend component and Playwright tests. The dashboard also provides branch-aware summary and trend data.
 
-A successful build or CI run does not by itself mean the full application is production-ready. Existing databases must be backed up and assessed before migrations are applied. Production deployment must use HTTPS, strong unique secrets, and the exact frontend origin allowlist.
+Feature coverage and production readiness are different. A passing build or CI run does not establish that every workflow has been manually accepted with real church data, nor does it complete operational deployment. Before production, back up and assess any existing database, verify permission and branch-isolation behavior, test restore procedures, configure HTTPS and strong unique secrets, and use the exact frontend origin allowlist. See the production deployment checklist.
