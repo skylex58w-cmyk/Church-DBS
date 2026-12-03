@@ -135,6 +135,27 @@ export function UserManagement({ branchId, accessToken }: { branchId: string; ac
     }
   }
 
+  async function resetAccountPassword(user: ManagedUser) {
+    const nextPassword = window.prompt('Enter a new temporary password for ' + user.email + ' (12–128 characters):');
+    if (nextPassword === null) return;
+    if (nextPassword.length < 12 || nextPassword.length > 128) {
+      setError('The temporary password must contain 12–128 characters.');
+      return;
+    }
+    if (!window.confirm('Reset ' + user.email + '\'s password and revoke all active refresh sessions?')) return;
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      await apiRequest<{ id: number; email: string; sessionsRevoked: boolean }>('/users/' + user.id + '/password', {
+        method: 'PATCH', headers, body: JSON.stringify({ password: nextPassword }),
+      }, accessToken);
+      setNotice('Password reset for ' + user.email + '. Share the temporary password separately and securely; all refresh sessions were revoked.');
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Unable to reset account password.');
+    } finally { setSaving(false); }
+  }
+
   async function revokeRole(userId: number, roleId: number) {
     if (!window.confirm("Revoke this role assignment for the selected branch?")) return;
     setSaving(true);
@@ -209,6 +230,9 @@ export function UserManagement({ branchId, accessToken }: { branchId: string; ac
                     <span className={`rounded-full px-2.5 py-1 text-xs ${user.isActive ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`}>
                       {user.isActive ? "Active account" : "Suspended"}
                     </span>
+                    <button type="button" disabled={saving} onClick={() => void resetAccountPassword(user)} className="rounded-lg border border-amber-300 px-3 py-1.5 text-xs font-semibold text-amber-800 disabled:opacity-60">
+                      Reset password
+                    </button>
                     <button type="button" disabled={saving} onClick={() => void changeAccountStatus(user)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold disabled:opacity-60">
                       {user.isActive ? "Suspend account" : "Reactivate account"}
                     </button>
