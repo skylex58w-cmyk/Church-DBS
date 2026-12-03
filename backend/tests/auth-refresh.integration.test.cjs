@@ -27,6 +27,9 @@ let secondRefreshToken;
 let testRole;
 let testPermission;
 let createdTestPermission = false;
+let restrictedRole;
+let restrictedPermission;
+let createdRestrictedPermission = false;
 
 function tokenHash(token) {
   return createHash('sha256').update(token, 'utf8').digest('hex');
@@ -79,6 +82,14 @@ before(async () => {
   }
   await prisma.rolePermission.create({ data: { roleId: testRole.id, permissionId: testPermission.id, branchId: null } });
   await prisma.userRole.create({ data: { userId: adminUser.id, roleId: testRole.id, branchId: null } });
+  restrictedRole = await prisma.role.create({ data: { name: `Restricted role ${suffix}` } });
+  restrictedPermission = await prisma.permission.findUnique({ where: { name: 'finance.manage' } });
+  if (!restrictedPermission) {
+    restrictedPermission = await prisma.permission.create({ data: { name: 'finance.manage' } });
+    createdRestrictedPermission = true;
+  }
+  await prisma.rolePermission.create({ data: { roleId: restrictedRole.id, permissionId: restrictedPermission.id, branchId: null } });
+  await prisma.userRole.create({ data: { userId: user.id, roleId: restrictedRole.id, branchId: null } });
   const app = express();
   app.use(express.json());
   app.use('/auth', authRouter);
@@ -91,6 +102,10 @@ before(async () => {
 after(async () => {
   if (server) await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   if (adminUser) await prisma.userRole.deleteMany({ where: { userId: adminUser.id } });
+  if (restrictedRole) await prisma.userRole.deleteMany({ where: { userId: user.id, roleId: restrictedRole.id } });
+  if (restrictedRole) await prisma.rolePermission.deleteMany({ where: { roleId: restrictedRole.id } });
+  if (restrictedRole) await prisma.role.delete({ where: { id: restrictedRole.id } });
+  if (restrictedPermission && createdRestrictedPermission) await prisma.permission.delete({ where: { id: restrictedPermission.id } });
   if (testRole) await prisma.rolePermission.deleteMany({ where: { roleId: testRole.id } });
   if (testRole) await prisma.role.delete({ where: { id: testRole.id } });
   if (testPermission && createdTestPermission) await prisma.permission.delete({ where: { id: testPermission.id } });
@@ -308,6 +323,19 @@ describe('refresh-token session lifecycle', () => {
     }
   });
 
+
+  it('prevents an administrator from revoking a role beyond their permission scope', async () => {
+    const login = await post('/auth/login', { email: adminEmail, password: adminPassword });
+    assert.equal(login.status, 200);
+    const accessToken = (await login.json()).data.token;
+    const response = await fetch(`${baseUrl}/users/${user.id}/roles/${restrictedRole.id}`, {
+      method: 'DELETE', headers: { authorization: `Bearer ${accessToken}` },
+    });
+    assert.equal(response.status, 403);
+    assert.equal((await response.json()).error.code, 'ROLE_SCOPE_FORBIDDEN');
+    const assignment = await prisma.userRole.findFirst({ where: { userId: user.id, roleId: restrictedRole.id } });
+    assert.ok(assignment, 'the protected role assignment must remain intact');
+  });
 
   it('allows scoped administrators to reset passwords and revokes all refresh sessions', async () => {
     const login = await post('/auth/login', { email: adminEmail, password: adminPassword });
