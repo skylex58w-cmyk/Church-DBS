@@ -27,6 +27,8 @@ let secondRefreshToken;
 let testRole;
 let testPermission;
 let createdTestPermission = false;
+let roleManagePermission;
+let createdRoleManagePermission = false;
 let restrictedRole;
 let restrictedPermission;
 let createdRestrictedPermission = false;
@@ -80,7 +82,15 @@ before(async () => {
     testPermission = await prisma.permission.create({ data: { name: 'users.manage' } });
     createdTestPermission = true;
   }
-  await prisma.rolePermission.create({ data: { roleId: testRole.id, permissionId: testPermission.id, branchId: null } });
+  roleManagePermission = await prisma.permission.findUnique({ where: { name: 'roles.manage' } });
+  if (!roleManagePermission) {
+    roleManagePermission = await prisma.permission.create({ data: { name: 'roles.manage' } });
+    createdRoleManagePermission = true;
+  }
+  await prisma.rolePermission.createMany({ data: [
+    { roleId: testRole.id, permissionId: testPermission.id, branchId: null },
+    { roleId: testRole.id, permissionId: roleManagePermission.id, branchId: null },
+  ] });
   await prisma.userRole.create({ data: { userId: adminUser.id, roleId: testRole.id, branchId: null } });
   restrictedRole = await prisma.role.create({ data: { name: `Restricted role ${suffix}` } });
   restrictedPermission = await prisma.permission.findUnique({ where: { name: 'finance.manage' } });
@@ -109,6 +119,7 @@ after(async () => {
   if (testRole) await prisma.rolePermission.deleteMany({ where: { roleId: testRole.id } });
   if (testRole) await prisma.role.delete({ where: { id: testRole.id } });
   if (testPermission && createdTestPermission) await prisma.permission.delete({ where: { id: testPermission.id } });
+  if (roleManagePermission && createdRoleManagePermission) await prisma.permission.delete({ where: { id: roleManagePermission.id } });
   if (adminUser) await prisma.user.delete({ where: { id: adminUser.id } });
   if (user) await prisma.user.delete({ where: { id: user.id } });
   await prisma.$disconnect();
