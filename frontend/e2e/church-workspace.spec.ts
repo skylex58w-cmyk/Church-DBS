@@ -62,8 +62,8 @@ async function installApi(page: Page, initiallyAuthenticated = false) {
         email: "admin@example.test",
         fullName: "E2E Administrator",
         roleAssignments: [
-          { branchId: 1, branch: { id: 1, name: "Central Branch", code: "CENTRAL" }, role: { id: 1, name: "Administrator", description: null } },
-          { branchId: 2, branch: { id: 2, name: "North Branch", code: "NORTH" }, role: { id: 1, name: "Administrator", description: null } },
+          { branchId: 1, permissions: ["users.manage", "roles.manage", "attendance.view", "attendance.manage"], branch: { id: 1, name: "Central Branch", code: "CENTRAL" }, role: { id: 1, name: "Administrator", description: null } },
+          { branchId: 2, permissions: ["users.manage", "roles.manage", "attendance.view", "attendance.manage"], branch: { id: 2, name: "North Branch", code: "NORTH" }, role: { id: 1, name: "Administrator", description: null } },
         ],
       });
     }
