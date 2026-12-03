@@ -339,7 +339,7 @@ test("administrator creates a user, assigns a branch role and manages a branch p
   await page.getByLabel("Role", { exact: true }).first().selectOption("2");
   await page.getByRole("combobox").filter({ has: page.locator('option[value="12"]') }).first().selectOption("12");
   await page.getByRole("button", { name: "Grant permission" }).click();
-  await expect(page.getByRole("status")).toContainText("Permission granted to the role in the selected branch.");
+  await expect(page.getByRole("status").filter({ hasText: "Permission granted to the role in the selected branch." })).toBeVisible();
   expect(permissionPayload).toEqual({ permissionId: 12, branchId: 1 });
   expect(branchRequests.some((item) => item.path === "/users" && item.method === "POST" && item.branchId === "1")).toBe(true);
   expect(branchRequests.some((item) => item.path === "/users/20/roles" && item.method === "POST" && item.branchId === "1")).toBe(true);
