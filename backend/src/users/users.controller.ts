@@ -201,6 +201,12 @@ router.delete(
     }
 
     try {
+      if (!await svc.accountVisibleInScope(userId, req.user.branchId)) {
+        return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Account was not found in your authorized scope' } });
+      }
+      if (!await svc.roleGrantsWithinActorPermissions(roleId, branchId, req.user.permissions)) {
+        return res.status(403).json({ success: false, error: { code: 'ROLE_SCOPE_FORBIDDEN', message: 'You cannot manage a role containing permissions outside your own access' } });
+      }
       const result = await svc.revokeRole(userId, roleId, branchId);
       if (result.count === 0) {
         return res.status(404).json({ success: false, error: { code: 'ASSIGNMENT_NOT_FOUND', message: 'Role assignment was not found at the requested scope' } });
