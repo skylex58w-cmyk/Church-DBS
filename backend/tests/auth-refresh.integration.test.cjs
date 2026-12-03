@@ -6,6 +6,7 @@ const jwt = require('jsonwebtoken');
 const { PrismaClient } = require('@prisma/client');
 const express = require('express');
 const authRouter = require('../dist/auth/auth.controller').default;
+const usersRouter = require('../dist/users/users.controller').default;
 
 const prisma = new PrismaClient();
 const secret = 'integration-test-secret-that-is-at-least-32-characters';
@@ -20,6 +21,8 @@ let server;
 let baseUrl;
 let firstRefreshToken;
 let secondRefreshToken;
+let testRole;
+let testPermission;
 
 function tokenHash(token) {
   return createHash('sha256').update(token, 'utf8').digest('hex');
@@ -63,9 +66,14 @@ before(async () => {
   user = await prisma.user.create({
     data: { email, passwordHash: await bcrypt.hash(password, 4) },
   });
+  testRole = await prisma.role.create({ data: { name: `Password reset test role ${suffix}` } });
+  testPermission = await prisma.permission.create({ data: { name: 'users.manage' } });
+  await prisma.rolePermission.create({ data: { roleId: testRole.id, permissionId: testPermission.id, branchId: null } });
+  await prisma.userRole.create({ data: { userId: user.id, roleId: testRole.id, branchId: null } });
   const app = express();
   app.use(express.json());
   app.use('/auth', authRouter);
+  app.use('/users', usersRouter);
   server = app.listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   baseUrl = `http://127.0.0.1:${server.address().port}`;
@@ -73,6 +81,10 @@ before(async () => {
 
 after(async () => {
   if (server) await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  if (user) await prisma.userRole.deleteMany({ where: { userId: user.id } });
+  if (testRole) await prisma.rolePermission.deleteMany({ where: { roleId: testRole.id } });
+  if (testRole) await prisma.role.delete({ where: { id: testRole.id } });
+  if (testPermission) await prisma.permission.delete({ where: { id: testPermission.id } });
   if (user) await prisma.user.delete({ where: { id: user.id } });
   await prisma.$disconnect();
 });
@@ -284,6 +296,32 @@ describe('refresh-token session lifecycle', () => {
     } finally {
       await prisma.user.update({ where: { id: user.id }, data: { isActive: true, disabledAt: null } });
     }
+  });
+
+
+  it('allows scoped administrators to reset passwords and revokes all refresh sessions', async () => {
+    const login = await post('/auth/login', { email, password });
+    assert.equal(login.status, 200);
+    const accessToken = (await login.json()).data.token;
+    const refreshToken = cookieFrom(login);
+    const hash = tokenHash(refreshToken);
+    const nextPassword = 'new-test-password-at-least-12-chars';
+
+    const response = await fetch(`${baseUrl}/users/${user.id}/password`, {
+      method: 'PATCH',
+      headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ password: nextPassword }),
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).data, { id: user.id, email, sessionsRevoked: true });
+
+    const oldSession = await prisma.refreshToken.findUnique({ where: { tokenHash: hash } });
+    assert.ok(oldSession.revokedAt, 'password reset must revoke existing refresh sessions');
+    const oldPasswordLogin = await post('/auth/login', { email, password });
+    assert.equal(oldPasswordLogin.status, 401);
+    const newPasswordLogin = await post('/auth/login', { email, password: nextPassword });
+    assert.equal(newPasswordLogin.status, 200);
+    await prisma.user.update({ where: { id: user.id }, data: { passwordHash: await bcrypt.hash(password, 4) } });
   });
 
   it('rejects malformed refresh-token input', async () => {
