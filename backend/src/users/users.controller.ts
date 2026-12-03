@@ -80,6 +80,38 @@ router.post(
   },
 );
 
+router.patch(
+  '/:userId/status',
+  requirePermission('users.manage') as any,
+  body('isActive').isBoolean(),
+  async (req: AdminRequest, res) => {
+    const errors = validationResult(req);
+    const userId = positiveId(req.params.userId);
+    if (!req.user) {
+      return res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Administrator context is missing' } });
+    }
+    if (!errors.isEmpty() || userId === null) {
+      return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Provide a valid user ID and boolean isActive value' } });
+    }
+    if (userId === req.user.id && req.body.isActive === false) {
+      return res.status(409).json({ success: false, error: { code: 'SELF_SUSPENSION_FORBIDDEN', message: 'You cannot suspend your own account' } });
+    }
+    try {
+      if (!await svc.accountVisibleInScope(userId, req.user.branchId)) {
+        return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Account was not found in your authorized scope' } });
+      }
+      const account = await svc.setAccountStatus(userId, req.body.isActive);
+      return res.json({ success: true, data: account });
+    } catch (error: any) {
+      if (error?.code === 'P2025') {
+        return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Account was not found' } });
+      }
+      console.error('Account status update failed', error);
+      return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Unable to update account status' } });
+    }
+  },
+);
+
 router.post(
   '/:userId/roles',
   requirePermission('roles.manage') as any,
