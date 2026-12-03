@@ -18,6 +18,8 @@ export default class UsersService {
       select: {
         id: true,
         email: true,
+        isActive: true,
+        disabledAt: true,
         createdAt: true,
         roles: {
           where: scoped ? { OR: [{ branchId: null }, { branchId }] } : undefined,
@@ -38,6 +40,23 @@ export default class UsersService {
   async create(email: string, password: string) {
     const hash = await bcrypt.hash(password, 10);
     return prisma.user.create({ data: { email, passwordHash: hash } });
+  }
+
+  async setAccountStatus(userId: number, isActive: boolean) {
+    return prisma.$transaction(async (tx) => {
+      const user = await tx.user.update({
+        where: { id: userId },
+        data: { isActive, disabledAt: isActive ? null : new Date() },
+        select: { id: true, email: true, isActive: true, disabledAt: true },
+      });
+      if (!isActive) {
+        await tx.refreshToken.updateMany({
+          where: { userId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      }
+      return user;
+    });
   }
 
   async findByEmail(email: string) {
