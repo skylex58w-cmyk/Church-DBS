@@ -36,6 +36,7 @@ The frontend calls the API at `NEXT_PUBLIC_API_URL` (default `http://localhost:3
 
 4. See `documentation/database-migrations.md` before connecting an existing database or applying migrations to data that matters.
 5. See `documentation/authentication-sessions.md` for token lifecycle, allowed-origin configuration, and browser security details.
+6. See `documentation/production-deployment-checklist.md` before deploying to a VPS; the root Compose file is development-only.
 
 ## Current implementation boundary
 
