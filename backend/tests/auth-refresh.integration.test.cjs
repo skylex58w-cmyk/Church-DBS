@@ -38,6 +38,12 @@ async function postCookie(path, token) {
   });
 }
 
+async function postCookieWithOrigin(path, token, origin) {
+  const headers = { cookie: `chms_refresh=${encodeURIComponent(token)}` };
+  if (origin !== undefined) headers.origin = origin;
+  return fetch(`${baseUrl}${path}`, { method: 'POST', headers });
+}
+
 async function get(path, accessToken) {
   return fetch(`${baseUrl}${path}`, {
     method: 'GET',
@@ -192,6 +198,25 @@ describe('refresh-token session lifecycle', () => {
     });
     assert.ok(family.length >= 2);
     assert.ok(family.every((record) => record.revokedAt), 'concurrent reuse must revoke every token in the family');
+  });
+
+  it('rejects refresh and logout requests without an allowed Origin and leaves sessions unchanged', async () => {
+    const login = await post('/auth/login', { email, password });
+    assert.equal(login.status, 200);
+    const refreshToken = cookieFrom(login);
+    const hash = tokenHash(refreshToken);
+
+    for (const origin of ['https://attacker.example', undefined]) {
+      const refresh = await postCookieWithOrigin('/auth/refresh', refreshToken, origin);
+      assert.equal(refresh.status, 403);
+      assert.equal((await refresh.json()).error.code, 'ORIGIN_NOT_ALLOWED');
+      const logout = await postCookieWithOrigin('/auth/logout', refreshToken, origin);
+      assert.equal(logout.status, 403);
+      assert.equal((await logout.json()).error.code, 'ORIGIN_NOT_ALLOWED');
+    }
+
+    const record = await prisma.refreshToken.findUnique({ where: { tokenHash: hash } });
+    assert.equal(record.revokedAt, null, 'blocked cross-origin requests must not mutate the session');
   });
 
   it('rejects malformed refresh-token input', async () => {
