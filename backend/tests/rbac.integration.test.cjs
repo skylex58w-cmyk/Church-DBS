@@ -42,7 +42,9 @@ let transferDestinationMember;
 let targetUser;
 let otherBranchUser;
 let assignableRole;
+let branchAssignableRole;
 let globalGrantRole;
+let branchRole;
 let elevatedBranchRole;
 let elevatedPermission;
 let permissionLifecycleRole;
@@ -80,7 +82,7 @@ before(async () => {
   attendancePermissions = await Promise.all(attendancePermissionNames.map((name) => prisma.permission.upsert({ where: { name }, update: {}, create: { name } })));
   financePermissions = await Promise.all(financePermissionNames.map((name) => prisma.permission.upsert({ where: { name }, update: {}, create: { name } })));
   const globalRole = await prisma.role.create({ data: { name: `Global Test Role ${suffix}` } });
-  const branchRole = await prisma.role.create({ data: { name: `Branch Test Role ${suffix}` } });
+  branchRole = await prisma.role.create({ data: { name: `Branch Test Role ${suffix}` } });
 
   globalUser = await prisma.user.create({
     data: { email: emailGlobal, passwordHash: 'not-used-in-this-test' },
@@ -91,7 +93,10 @@ before(async () => {
   targetUser = await prisma.user.create({ data: { email: `target-${suffix}@example.test`, passwordHash: 'not-used-in-this-test' } });
   otherBranchUser = await prisma.user.create({ data: { email: `other-branch-${suffix}@example.test`, passwordHash: 'not-used-in-this-test' } });
   await prisma.userRole.create({ data: { userId: otherBranchUser.id, roleId: branchRole.id, branchId: branchB.id } });
-  assignableRole = await prisma.role.create({ data: { name: `Assignable Role ${suffix}` } });
+  assignableRole = await prisma.role.create({ data: { name: `Assignable Global Role ${suffix}` } });
+  branchAssignableRole = await prisma.role.create({ data: { name: `Assignable Branch Role ${suffix}` } });
+  await prisma.rolePermission.create({ data: { roleId: assignableRole.id, permissionId: permission.id } });
+  await prisma.rolePermission.create({ data: { roleId: branchAssignableRole.id, permissionId: permission.id, branchId: branchA.id } });
   globalGrantRole = await prisma.role.create({ data: { name: `Global Grant Role ${suffix}` } });
   elevatedBranchRole = await prisma.role.create({ data: { name: `Elevated Branch Role ${suffix}` } });
   await prisma.rolePermission.create({ data: { roleId: globalGrantRole.id, permissionId: manageRolesPermission.id } });
@@ -176,6 +181,7 @@ after(async () => {
   if (memberInA) await prisma.member.delete({ where: { id: memberInA.id } });
   if (memberInB) await prisma.member.delete({ where: { id: memberInB.id } });
   if (assignableRole) await prisma.role.delete({ where: { id: assignableRole.id } });
+  if (branchAssignableRole) await prisma.role.delete({ where: { id: branchAssignableRole.id } });
   if (globalGrantRole) await prisma.role.delete({ where: { id: globalGrantRole.id } });
   if (elevatedBranchRole) await prisma.role.delete({ where: { id: elevatedBranchRole.id } });
   if (permissionLifecycleRole) await prisma.role.delete({ where: { id: permissionLifecycleRole.id } });
@@ -717,12 +723,12 @@ describe('requirePermission PostgreSQL integration', () => {
 
   it('prevents an administrator from revoking roles.manage from a role assigned to their own account', async () => {
     const rolesManage = await prisma.permission.findUnique({ where: { name: manageRolesPermissionName } });
-    const assignment = await prisma.userRole.findFirst({ where: { userId: branchUser.id, branchId: branchA.id }, select: { roleId: true } });
-    const response = await fetch(`${baseUrl}/admin/roles/${assignment.roleId}/permissions/${rolesManage.id}?branchId=${branchA.id}`, {
+    const response = await fetch(`${baseUrl}/admin/roles/${branchRole.id}/permissions/${rolesManage.id}?branchId=${branchA.id}`, {
       method: 'DELETE',
       headers: { authorization: `Bearer ${tokenFor(branchUser)}`, 'x-branch-id': String(branchA.id) },
     });
     assert.equal(response.status, 409);
+    assert.ok(await prisma.rolePermission.findFirst({ where: { roleId: branchRole.id, permissionId: rolesManage.id, branchId: branchA.id } }), 'self-revocation must preserve the permission grant');
   });
 
   it('allows a global role manager to assign a global role', async () => {
@@ -738,7 +744,7 @@ describe('requirePermission PostgreSQL integration', () => {
   it('allows a branch role manager to assign a role in its own branch', async () => {
     const response = await fetch(`${baseUrl}/users/${targetUser.id}/roles`, {
       method: 'POST', headers: { authorization: `Bearer ${tokenFor(branchUser)}`, 'x-branch-id': String(branchA.id), 'content-type': 'application/json' },
-      body: JSON.stringify({ roleId: assignableRole.id, branchId: branchA.id }),
+      body: JSON.stringify({ roleId: branchAssignableRole.id, branchId: branchA.id }),
     });
     assert.equal(response.status, 201, `branch-role-assignment response: ${await response.clone().text()}`);
   });
@@ -953,7 +959,7 @@ describe('requirePermission PostgreSQL integration', () => {
   });
 
   it('allows revoking an assignment at the same branch scope', async () => {
-    const response = await fetch(`${baseUrl}/users/${targetUser.id}/roles/${assignableRole.id}?branchId=${branchA.id}`, {
+    const response = await fetch(`${baseUrl}/users/${targetUser.id}/roles/${branchAssignableRole.id}?branchId=${branchA.id}`, {
       method: 'DELETE', headers: { authorization: `Bearer ${tokenFor(branchUser)}`, 'x-branch-id': String(branchA.id) },
     });
     assert.equal(response.status, 200, `branch-role-revoke response: ${await response.clone().text()}`);
