@@ -53,7 +53,7 @@ router.get('/roles', requirePermission('roles.manage') as any, async (req: Admin
         ...role,
         // Evaluate every grant, including grants outside the administrator's
         // visible scope, using the same rules as the assignment endpoint.
-        assignable: allGrantsForRole.every((grant) =>
+        assignable: allGrantsForRole.length > 0 && allGrantsForRole.every((grant) =>
           grant.branchId === branchId && req.user!.permissions.includes(grant.permission.name)
         ),
       };
