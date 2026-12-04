@@ -293,7 +293,7 @@ describe('global branch administration', () => {
     });
     assert.equal(invalid.status, 400);
 
-    const code = `DUP-${suffix.slice(-8)}`;
+    const code = `DUP-${suffix}`;
     const first = await fetch(`${baseUrl}/branches`, {
       method: 'POST',
       headers: { authorization: `Bearer ${tokenFor(globalUser)}`, 'content-type': 'application/json' },
