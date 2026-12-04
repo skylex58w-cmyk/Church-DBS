@@ -29,7 +29,10 @@ router.get('/roles', requirePermission('roles.manage') as any, async (req: Admin
     const branchId = req.user.branchId;
     const scopeFilter = branchId === null ? undefined : { OR: [{ branchId: null }, { branchId }] };
     const roles = await prisma.role.findMany({
-      where: branchId === null ? undefined : { rolePermission: { some: { OR: [{ branchId: null }, { branchId }] } } },
+      // Return the role catalogue, including global-only and cross-branch roles.
+      // The included grants are filtered to the active branch; assignability below
+      // checks the complete grant set so hidden grants cannot be delegated.
+      where: undefined,
       include: {
         rolePermission: {
           where: scopeFilter,
