@@ -125,7 +125,7 @@ export function requirePermission(permissionName: string) {
       }
 
       if (!granted.has(permissionName)) {
-        console.error('RBAC permission denied', { userId: user.id, branchId, permissionName, assignments: user.roles.map((assignment) => ({ branchId: assignment.branchId, grants: assignment.role.rolePermission.map((grant) => ({ branchId: grant.branchId, name: grant.permission.name })) })) });
+        console.error('RBAC permission denied', JSON.stringify({ userId: user.id, branchId, permissionName, assignments: user.roles.map((assignment) => ({ branchId: assignment.branchId, grants: assignment.role.rolePermission.map((grant) => ({ branchId: grant.branchId, name: grant.permission.name })) })) }));
         return res.status(403).json({
           success: false,
           error: { code: 'FORBIDDEN', message: 'Insufficient permission for the requested scope' },
