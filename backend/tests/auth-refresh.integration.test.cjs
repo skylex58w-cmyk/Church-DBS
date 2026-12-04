@@ -28,7 +28,6 @@ let testRole;
 let testPermission;
 let createdTestPermission = false;
 let roleManagePermission;
-let createdRoleManagePermission = false;
 let restrictedRole;
 let restrictedPermission;
 let createdRestrictedPermission = false;
@@ -84,8 +83,8 @@ before(async () => {
   }
   roleManagePermission = await prisma.permission.findUnique({ where: { name: 'roles.manage' } });
   if (!roleManagePermission) {
+    // Shared RBAC permission catalogue entry; do not delete it during suite cleanup.
     roleManagePermission = await prisma.permission.create({ data: { name: 'roles.manage' } });
-    createdRoleManagePermission = true;
   }
   await prisma.rolePermission.createMany({ data: [
     { roleId: testRole.id, permissionId: testPermission.id, branchId: null },
@@ -119,7 +118,6 @@ after(async () => {
   if (testRole) await prisma.rolePermission.deleteMany({ where: { roleId: testRole.id } });
   if (testRole) await prisma.role.delete({ where: { id: testRole.id } });
   if (testPermission && createdTestPermission) await prisma.permission.delete({ where: { id: testPermission.id } });
-  if (roleManagePermission && createdRoleManagePermission) await prisma.permission.delete({ where: { id: roleManagePermission.id } });
   if (adminUser) await prisma.user.delete({ where: { id: adminUser.id } });
   if (user) await prisma.user.delete({ where: { id: user.id } });
   await prisma.$disconnect();
