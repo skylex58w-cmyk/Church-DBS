@@ -103,7 +103,8 @@ export default class UsersService {
       where: { roleId },
       select: { branchId: true, permission: { select: { name: true } } },
     });
-    return grants.every((grant) =>
+    // An empty role must not be assignable: Array.every() is true for no elements.
+    return grants.length > 0 && grants.every((grant) =>
       grant.branchId === branchId && actorPermissions.includes(grant.permission.name)
     );
   }
