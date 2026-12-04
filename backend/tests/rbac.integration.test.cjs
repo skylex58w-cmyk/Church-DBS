@@ -654,7 +654,7 @@ describe('requirePermission PostgreSQL integration', () => {
     ] });
     try {
       const response = await get('/admin/roles', tokenFor(branchUser), { 'x-branch-id': String(branchA.id) });
-      assert.equal(response.status, 200);
+      assert.equal(response.status, 200, `role-list response: ${await response.clone().text()}`);
       const body = await response.json();
       const names = body.data.map((role) => role.name);
       assert.ok(names.includes(`Branch Test Role ${suffix}`));
@@ -706,7 +706,7 @@ describe('requirePermission PostgreSQL integration', () => {
       method: 'DELETE',
       headers: { authorization: `Bearer ${tokenFor(branchUser)}`, 'x-branch-id': String(branchA.id) },
     });
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 200, `permission-revoke response: ${await response.clone().text()}`);
     const body = await response.json();
     assert.equal(body.data.revoked, true);
     assert.equal(body.data.branchId, branchA.id);
@@ -730,7 +730,7 @@ describe('requirePermission PostgreSQL integration', () => {
       method: 'POST', headers: { authorization: `Bearer ${tokenFor(globalUser)}`, 'content-type': 'application/json' },
       body: JSON.stringify({ roleId: assignableRole.id }),
     });
-    assert.equal(response.status, 201);
+    assert.equal(response.status, 201, `global-role-assignment response: ${await response.clone().text()}`);
     const assignment = await prisma.userRole.findFirst({ where: { userId: targetUser.id, roleId: assignableRole.id, branchId: null } });
     assert.ok(assignment);
   });
@@ -740,7 +740,7 @@ describe('requirePermission PostgreSQL integration', () => {
       method: 'POST', headers: { authorization: `Bearer ${tokenFor(branchUser)}`, 'x-branch-id': String(branchA.id), 'content-type': 'application/json' },
       body: JSON.stringify({ roleId: assignableRole.id, branchId: branchA.id }),
     });
-    assert.equal(response.status, 201);
+    assert.equal(response.status, 201, `branch-role-assignment response: ${await response.clone().text()}`);
   });
 
   it('denies a branch role manager from assigning a role with grants in another branch', async () => {
@@ -956,7 +956,7 @@ describe('requirePermission PostgreSQL integration', () => {
     const response = await fetch(`${baseUrl}/users/${targetUser.id}/roles/${assignableRole.id}?branchId=${branchA.id}`, {
       method: 'DELETE', headers: { authorization: `Bearer ${tokenFor(branchUser)}`, 'x-branch-id': String(branchA.id) },
     });
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 200, `branch-role-revoke response: ${await response.clone().text()}`);
     const assignment = await prisma.userRole.findFirst({ where: { userId: targetUser.id, roleId: assignableRole.id, branchId: branchA.id } });
     assert.equal(assignment, null);
   });
