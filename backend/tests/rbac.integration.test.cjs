@@ -146,6 +146,9 @@ before(async () => {
     { roleId: roleRevokeRole.id, permissionId: permission.id, branchId: branchA.id },
   ] });
   await prisma.userRole.create({ data: { userId: roleRevokeActor.id, roleId: roleRevokeRole.id, branchId: branchA.id } });
+  // The branch-scoped revoke endpoint hides users without a branch-visible assignment.
+  // Give the target the exact assignment this test is intended to revoke.
+  await prisma.userRole.create({ data: { userId: targetUser.id, roleId: roleRevokeRole.id, branchId: branchA.id } });
 
   memberInA = await prisma.member.create({ data: { branchId: branchA.id, firstName: 'Ada', lastName: 'BranchA' } });
   memberInB = await prisma.member.create({ data: { branchId: branchB.id, firstName: 'Ben', lastName: 'BranchB' } });
