@@ -978,11 +978,11 @@ describe('requirePermission PostgreSQL integration', () => {
   });
 
   it('allows revoking an assignment at the same branch scope', async () => {
-    const response = await fetch(`${baseUrl}/users/${targetUser.id}/roles/${roleRevokeRole.id}?branchId=${branchA.id}`, {
+    const response = await fetch(`${baseUrl}/users/${roleRevokeTarget.id}/roles/${roleRevokeRole.id}?branchId=${branchA.id}`, {
       method: 'DELETE', headers: { authorization: `Bearer ${tokenFor(roleRevokeActor)}`, 'x-branch-id': String(branchA.id) },
     });
     assert.equal(response.status, 200, `branch-role-revoke response: ${await response.clone().text()}`);
-    const assignment = await prisma.userRole.findFirst({ where: { userId: targetUser.id, roleId: roleRevokeRole.id, branchId: branchA.id } });
+    const assignment = await prisma.userRole.findFirst({ where: { userId: roleRevokeTarget.id, roleId: roleRevokeRole.id, branchId: branchA.id } });
     assert.equal(assignment, null);
   });
 });
