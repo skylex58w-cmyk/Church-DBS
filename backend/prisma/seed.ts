@@ -22,6 +22,8 @@ async function main() {
     { name: 'members.view', description: 'View members' },
     { name: 'members.create', description: 'Create members' },
     { name: 'members.update', description: 'Update members' },
+    { name: 'members.transfer', description: 'Transfer members between authorized branches' },
+    { name: 'members.status.update', description: 'Change member status with an audit record' },
     { name: 'attendance.view', description: 'View attendance sessions and records' },
     { name: 'attendance.create', description: 'Create attendance sessions and mark attendance' },
     { name: 'attendance.update', description: 'Update attendance records' },
@@ -32,6 +34,7 @@ async function main() {
     { name: 'users.manage', description: 'Manage users and roles' },
     { name: 'roles.manage', description: 'Manage roles and role permissions' },
     { name: 'branches.view', description: 'View branches within the administrator’s authorized scope' },
+    { name: 'branches.manage', description: 'Create and update branches at global scope' },
   ];
 
   for (const permission of permissions) {

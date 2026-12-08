@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   frontend:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: frontend
@@ -38,6 +38,15 @@ jobs:
 
       - name: Install exactly from lockfile
         run: npm ci --no-audit --no-fund
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run frontend component tests
+        run: npm test -- --run
+
+      - name: Run browser end-to-end tests
+        run: npm run test:e2e
 
       - name: Type-check frontend
         run: npm run typecheck

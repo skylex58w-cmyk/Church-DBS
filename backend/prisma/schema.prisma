@@ -12,11 +12,16 @@ model User {
   email        String     @unique
   fullName     String?
   passwordHash String
+  isActive     Boolean    @default(true)
+  disabledAt   DateTime?
   createdAt    DateTime   @default(now())
   roles        UserRole[]
   refreshTokens RefreshToken[]
   recordedTransactions FinanceTransaction[] @relation("FinanceRecordedBy")
   approvedTransactions FinanceTransaction[] @relation("FinanceApprovedBy")
+  memberTransfers MemberTransfer[]
+  memberStatusChanges MemberStatusChange[]
+  @@index([isActive])
 }
 
 model Branch {
@@ -29,6 +34,9 @@ model Branch {
   members         Member[]
   attendanceSessions AttendanceSession[]
   financeTransactions FinanceTransaction[]
+  outgoingMemberTransfers MemberTransfer[] @relation("TransferSourceBranch")
+  incomingMemberTransfers MemberTransfer[] @relation("TransferDestinationBranch")
+  memberStatusChanges MemberStatusChange[]
 }
 
 model Role {
@@ -98,6 +106,9 @@ model Member {
   id             Int      @id @default(autoincrement())
   branch         Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict)
   attendanceRecords AttendanceRecord[]
+  transfersFrom MemberTransfer[] @relation("TransferSourceMember")
+  transfersTo MemberTransfer[] @relation("TransferDestinationMember")
+  statusChanges MemberStatusChange[]
   branchId       Int
   firstName      String
   lastName       String
@@ -173,4 +184,44 @@ model FinanceTransaction {
   @@index([branchId, status, transactionDate])
   @@index([recordedById])
   @@index([approvedById])
+}
+
+
+model MemberTransfer {
+  id                  Int      @id @default(autoincrement())
+  sourceMemberId      Int      @unique
+  destinationMemberId Int      @unique
+  sourceBranchId      Int
+  destinationBranchId Int
+  transferredById     Int
+  reason              String?
+  transferredAt       DateTime @default(now())
+  sourceMember        Member   @relation("TransferSourceMember", fields: [sourceMemberId], references: [id], onDelete: Restrict)
+  destinationMember   Member   @relation("TransferDestinationMember", fields: [destinationMemberId], references: [id], onDelete: Restrict)
+  sourceBranch        Branch   @relation("TransferSourceBranch", fields: [sourceBranchId], references: [id], onDelete: Restrict)
+  destinationBranch   Branch   @relation("TransferDestinationBranch", fields: [destinationBranchId], references: [id], onDelete: Restrict)
+  transferredBy       User     @relation(fields: [transferredById], references: [id], onDelete: Restrict)
+
+  @@index([sourceBranchId, transferredAt])
+  @@index([destinationBranchId, transferredAt])
+  @@index([transferredById, transferredAt])
+}
+
+
+model MemberStatusChange {
+  id          Int      @id @default(autoincrement())
+  memberId    Int
+  branchId    Int
+  changedById Int
+  previousStatus String
+  newStatus   String
+  reason      String?
+  changedAt   DateTime @default(now())
+  member      Member   @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  branch      Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  changedBy   User     @relation(fields: [changedById], references: [id], onDelete: Restrict)
+
+  @@index([memberId, changedAt])
+  @@index([branchId, changedAt])
+  @@index([changedById, changedAt])
 }

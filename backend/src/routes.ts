@@ -5,6 +5,7 @@ import branchesRouter from './branches/branches.controller';
 import membersRouter from './members/members.controller';
 import attendanceRouter from './attendance/attendance.controller';
 import financeRouter from './finance/finance.controller';
+import dashboardRouter from './dashboard/dashboard.controller';
 
 import { Router } from 'express';
 
@@ -15,5 +16,6 @@ appRouter.use('/branches', branchesRouter);
 appRouter.use('/members', membersRouter);
 appRouter.use('/attendance', attendanceRouter);
 appRouter.use('/finance', financeRouter);
+appRouter.use('/dashboard', dashboardRouter);
 
 export default appRouter;
