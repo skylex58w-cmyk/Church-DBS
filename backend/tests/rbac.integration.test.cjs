@@ -44,6 +44,7 @@ let otherBranchUser;
 let assignableRole;
 let branchAssignableRole;
 let roleRevokeActor;
+let roleRevokeTarget;
 let roleRevokeRole;
 let globalGrantRole;
 let branchRole;
@@ -139,7 +140,8 @@ before(async () => {
   });
 
   // Dedicated actor and role keep this revocation test independent of shared fixture mutations.
-  roleRevokeActor = await prisma.user.create({ data: { email: `role-revoke-${suffix}@example.test`, passwordHash: 'not-used-in-this-test' } });
+  roleRevokeActor = await prisma.user.create({ data: { email: `role-revoke-actor-${suffix}@example.test`, passwordHash: 'not-used-in-this-test' } });
+  roleRevokeTarget = await prisma.user.create({ data: { email: `role-revoke-target-${suffix}@example.test`, passwordHash: 'not-used-in-this-test' } });
   roleRevokeRole = await prisma.role.create({ data: { name: `Role Revoke Actor ${suffix}` } });
   await prisma.rolePermission.createMany({ data: [
     { roleId: roleRevokeRole.id, permissionId: manageRolesPermission.id, branchId: branchA.id },
@@ -148,7 +150,7 @@ before(async () => {
   await prisma.userRole.create({ data: { userId: roleRevokeActor.id, roleId: roleRevokeRole.id, branchId: branchA.id } });
   // The branch-scoped revoke endpoint hides users without a branch-visible assignment.
   // Give the target the exact assignment this test is intended to revoke.
-  await prisma.userRole.create({ data: { userId: targetUser.id, roleId: roleRevokeRole.id, branchId: branchA.id } });
+  await prisma.userRole.create({ data: { userId: roleRevokeTarget.id, roleId: roleRevokeRole.id, branchId: branchA.id } });
 
   memberInA = await prisma.member.create({ data: { branchId: branchA.id, firstName: 'Ada', lastName: 'BranchA' } });
   memberInB = await prisma.member.create({ data: { branchId: branchB.id, firstName: 'Ben', lastName: 'BranchB' } });
@@ -187,6 +189,7 @@ after(async () => {
   if (memberInA) await prisma.memberTransfer.deleteMany({ where: { OR: [{ sourceMemberId: memberInA.id }, ...(transferDestinationMember ? [{ destinationMemberId: transferDestinationMember.id }] : [])] } });
   if (globalUser) await prisma.user.delete({ where: { id: globalUser.id } });
   if (roleRevokeActor) await prisma.user.delete({ where: { id: roleRevokeActor.id } });
+  if (roleRevokeTarget) await prisma.user.delete({ where: { id: roleRevokeTarget.id } });
   if (branchUser) await prisma.user.delete({ where: { id: branchUser.id } });
   if (targetUser) await prisma.user.delete({ where: { id: targetUser.id } });
   if (otherBranchUser) await prisma.user.delete({ where: { id: otherBranchUser.id } });
