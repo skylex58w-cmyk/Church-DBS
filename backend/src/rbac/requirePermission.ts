@@ -83,6 +83,7 @@ export function requirePermission(permissionName: string) {
         select: {
           id: true,
           email: true,
+          isActive: true,
           roles: {
             select: {
               branchId: true,
@@ -101,10 +102,10 @@ export function requirePermission(permissionName: string) {
         },
       });
 
-      if (!user) {
+      if (!user || !user.isActive) {
         return res.status(401).json({
           success: false,
-          error: { code: 'UNAUTHORIZED', message: 'Invalid user' },
+          error: { code: 'ACCOUNT_DISABLED', message: 'User account is unavailable or disabled' },
         });
       }
 

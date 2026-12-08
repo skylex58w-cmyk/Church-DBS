@@ -5,11 +5,36 @@ const prisma = new PrismaClient();
 
 export default class UsersService {
   async findAll(branchId?: number | null) {
+    const scoped = branchId !== undefined && branchId !== null;
     return prisma.user.findMany({
-      where: branchId === undefined || branchId === null
-        ? undefined
-        : { roles: { some: { branchId } } },
-      select: { id: true, email: true, createdAt: true },
+      // Include unassigned accounts and accounts holding a global, permissionless
+      // placeholder role so a branch administrator can complete first assignment.
+      // Globally privileged accounts and accounts assigned only elsewhere stay hidden.
+      where: scoped ? {
+        OR: [
+          { roles: { some: { branchId } } },
+          { roles: { some: { branchId: null, role: { rolePermission: { none: {} } } } } },
+          { roles: { none: {} } },
+        ],
+      } : undefined,
+      select: {
+        id: true,
+        email: true,
+        isActive: true,
+        disabledAt: true,
+        createdAt: true,
+        roles: {
+          where: scoped ? { OR: [{ branchId: null }, { branchId }] } : undefined,
+          select: {
+            id: true,
+            roleId: true,
+            branchId: true,
+            role: { select: { id: true, name: true, description: true } },
+            branch: { select: { id: true, name: true, code: true } },
+          },
+          orderBy: [{ branchId: 'asc' }, { roleId: 'asc' }],
+        },
+      },
       orderBy: { id: 'asc' },
     });
   }
@@ -17,6 +42,48 @@ export default class UsersService {
   async create(email: string, password: string) {
     const hash = await bcrypt.hash(password, 10);
     return prisma.user.create({ data: { email, passwordHash: hash } });
+  }
+
+  async accountVisibleInScope(userId: number, branchId: number | null) {
+    const user = await prisma.user.findFirst({
+      where: { id: userId, ...(branchId === null ? {} : { OR: [{ roles: { some: { branchId } } }, { roles: { some: { branchId: null, role: { rolePermission: { none: {} } } } } }, { roles: { none: {} } }] }) },
+      select: { id: true },
+    });
+    return Boolean(user);
+  }
+
+  async setAccountStatus(userId: number, isActive: boolean) {
+    return prisma.$transaction(async (tx) => {
+      const user = await tx.user.update({
+        where: { id: userId },
+        data: { isActive, disabledAt: isActive ? null : new Date() },
+        select: { id: true, email: true, isActive: true, disabledAt: true },
+      });
+      if (!isActive) {
+        await tx.refreshToken.updateMany({
+          where: { userId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      }
+      return user;
+    });
+  }
+
+  async resetPassword(userId: number, password: string) {
+    const hash = await bcrypt.hash(password, 12);
+    return prisma.$transaction(async (tx) => {
+      const user = await tx.user.update({
+        where: { id: userId },
+        data: { passwordHash: hash },
+        select: { id: true, email: true },
+      });
+      // A password reset invalidates every session, including the current one.
+      await tx.refreshToken.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      return user;
+    });
   }
 
   async findByEmail(email: string) {
@@ -36,7 +103,8 @@ export default class UsersService {
       where: { roleId },
       select: { branchId: true, permission: { select: { name: true } } },
     });
-    return grants.every((grant) =>
+    // An empty role must not be assignable: Array.every() is true for no elements.
+    return grants.length > 0 && grants.every((grant) =>
       grant.branchId === branchId && actorPermissions.includes(grant.permission.name)
     );
   }

@@ -21,4 +21,20 @@ All endpoints require a bearer access token and an active branch selected with `
 - Approver, decision timestamp, and rejection reason are stored with the transaction.
 - Amounts use PostgreSQL `DECIMAL(12,2)`; the API accepts positive values with at most two decimal places.
 
-The current API records NGN transactions only. It does not yet implement account reconciliation, budgets, cashbook exports, or financial reporting.
+The current API records NGN transactions only. Account reconciliation, budgets, and a full cashbook remain outside the current scope.
+
+
+## Financial summary
+
+- `GET /finance/summary` — returns database-aggregated totals for the active branch: approved income, approved expenses, net approved balance, pending amount/count, rejected count, and total transaction count.
+- The summary is not limited by the 200-row transaction-history display limit.
+- Amounts are returned as fixed two-decimal strings to preserve decimal precision. All aggregate queries are scoped to the active branch.
+
+
+## Date-filtered financial reports
+
+- `GET /finance/report?from=YYYY-MM-DD&to=YYYY-MM-DD` — returns a date-inclusive report for the active branch.
+- Both dates are required, must be real calendar dates, and the start date must not be later than the end date.
+- The response includes approved income and expense totals, net approved balance, pending amount/count, rejected count, total transaction count, and approved totals grouped by transaction type and category.
+- All report queries are scoped to the active branch and use PostgreSQL decimal aggregation. Amounts are returned as fixed two-decimal strings.
+- The finance screen can display the report and export its summary and approved category breakdown as CSV. The export is generated from the report response, not the 200-row history view.
