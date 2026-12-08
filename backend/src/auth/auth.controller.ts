@@ -120,7 +120,7 @@ router.post(
 
     try {
       const user = await svc.findByEmail(req.body.email);
-      if (!user) {
+      if (!user || !user.isActive) {
         return res.status(401).json({
           success: false,
           error: { code: 'AUTH_FAILED', message: 'Invalid credentials' },
@@ -199,20 +199,33 @@ router.get('/me', async (req, res) => {
         id: true,
         email: true,
         fullName: true,
+        isActive: true,
         roles: {
           select: {
             branchId: true,
             branch: { select: { id: true, name: true, code: true } },
-            role: { select: { id: true, name: true, description: true } },
+            role: {
+              select: {
+                id: true,
+                name: true,
+                description: true,
+                rolePermission: {
+                  select: {
+                    branchId: true,
+                    permission: { select: { name: true } },
+                  },
+                },
+              },
+            },
           },
           orderBy: [{ branchId: 'asc' }, { roleId: 'asc' }],
         },
       },
     });
-    if (!user) {
+    if (!user || !user.isActive) {
       return res.status(401).json({
         success: false,
-        error: { code: 'UNAUTHORIZED', message: 'User account is no longer available' },
+        error: { code: 'UNAUTHORIZED', message: 'User account is no longer available or is disabled' },
       });
     }
 
@@ -225,7 +238,18 @@ router.get('/me', async (req, res) => {
         roleAssignments: user.roles.map((assignment) => ({
           branchId: assignment.branchId,
           branch: assignment.branch,
-          role: assignment.role,
+          role: {
+            id: assignment.role.id,
+            name: assignment.role.name,
+            description: assignment.role.description,
+          },
+          // Expose only permissions effective at the assignment's own scope.
+          // The API remains authoritative and re-evaluates permissions per request.
+          permissions: Array.from(new Set(assignment.role.rolePermission
+            .filter((grant) => assignment.branchId === null
+              ? grant.branchId === null
+              : grant.branchId === null || grant.branchId === assignment.branchId)
+            .map((grant) => grant.permission.name))).sort(),
         })),
       },
     });
@@ -263,7 +287,7 @@ router.post('/refresh', async (req, res) => {
     const tokenHash = hashRefreshToken(presentedToken);
     const stored = await prisma.refreshToken.findUnique({
       where: { tokenHash },
-      include: { user: { select: { id: true, email: true } } },
+      include: { user: { select: { id: true, email: true, isActive: true } } },
     });
     if (!stored) {
       return res.status(401).json({
@@ -273,6 +297,11 @@ router.post('/refresh', async (req, res) => {
     }
 
     const now = new Date();
+    if (!stored.user.isActive) {
+      await prisma.refreshToken.updateMany({ where: { userId: stored.userId, revokedAt: null }, data: { revokedAt: now } });
+      clearRefreshCookie(res);
+      return res.status(401).json({ success: false, error: { code: 'ACCOUNT_DISABLED', message: 'This account is disabled; contact an administrator' } });
+    }
     if (stored.revokedAt) {
       // A previously rotated token was replayed. Revoke every still-active token
       // in the family so the stolen token cannot continue refreshing the session.
