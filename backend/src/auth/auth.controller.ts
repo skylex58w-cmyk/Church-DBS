@@ -1,14 +1,13 @@
 import { Router } from 'express';
 import { body, validationResult } from 'express-validator';
 import { createHash, randomBytes, randomUUID } from 'crypto';
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../lib/prisma';
 import UsersService from '../users/users.service';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcrypt';
 
 const router = Router();
 const svc = new UsersService();
-const prisma = new PrismaClient();
 
 const REFRESH_COOKIE = 'chms_refresh';
 const REFRESH_COOKIE_PATH = '/api/v1/auth';
