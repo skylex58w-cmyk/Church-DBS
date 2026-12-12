@@ -5,9 +5,25 @@ import { prisma } from '../lib/prisma';
 import UsersService from '../users/users.service';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcrypt';
+import { allowedOrigins, jwtSecret, positiveIntEnv } from '../config';
+import { failureRateLimit } from '../middleware/rateLimit';
 
 const router = Router();
 const svc = new UsersService();
+
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync('timing-equalisation-only', 10);
+const LOGIN_FAILURE_WINDOW_MS = 15 * 60 * 1000;
+const loginIpLimiter = failureRateLimit({
+  windowMs: LOGIN_FAILURE_WINDOW_MS,
+  maxFailures: positiveIntEnv('LOGIN_MAX_FAILURES_PER_IP', 50),
+  key: (req) => 'ip:' + (req.ip || 'unknown'),
+});
+const loginAccountLimiter = failureRateLimit({
+  windowMs: LOGIN_FAILURE_WINDOW_MS,
+  maxFailures: positiveIntEnv('LOGIN_MAX_FAILURES_PER_ACCOUNT', 8),
+  key: (req) => 'account:' + (req.ip || 'unknown') + ':' + String(req.body?.email || '').trim().toLowerCase().slice(0, 320),
+  resetOnSuccess: true,
+});
 
 const REFRESH_COOKIE = 'chms_refresh';
 const REFRESH_COOKIE_PATH = '/api/v1/auth';
@@ -44,18 +60,8 @@ function readRefreshCookie(req: any): string | undefined {
 
 function trustedCookieRequest(req: any): boolean {
   const origin = req.get('origin');
-  const configured = (process.env.AUTH_ALLOWED_ORIGINS || '')
-    .split(',').map((value: string) => value.trim()).filter(Boolean);
   // Cookie-authenticated endpoints require an explicit browser Origin and allowlist.
-  return typeof origin === 'string' && configured.includes(origin);
-}
-
-function jwtSecret(): string {
-  const secret = process.env.JWT_SECRET;
-  if (!secret || secret.length < 32) {
-    throw new Error('JWT_SECRET must be configured and contain at least 32 characters');
-  }
-  return secret;
+  return typeof origin === 'string' && allowedOrigins().includes(origin);
 }
 
 function refreshTokenTtlMs(): number {
@@ -106,6 +112,8 @@ router.post('/register', (_req, res) => {
 
 router.post(
   '/login',
+  loginIpLimiter,
+  loginAccountLimiter,
   body('email').isEmail().normalizeEmail(),
   body('password').isString().notEmpty(),
   async (req, res) => {
@@ -119,15 +127,9 @@ router.post(
 
     try {
       const user = await svc.findByEmail(req.body.email);
-      if (!user || !user.isActive) {
-        return res.status(401).json({
-          success: false,
-          error: { code: 'AUTH_FAILED', message: 'Invalid credentials' },
-        });
-      }
-
-      const validPassword = await bcrypt.compare(req.body.password, user.passwordHash);
-      if (!validPassword) {
+      // Run one bcrypt comparison even when the account does not exist, reducing email enumeration by timing.
+      const validPassword = await bcrypt.compare(req.body.password, user?.passwordHash ?? DUMMY_PASSWORD_HASH);
+      if (!user || !user.isActive || !validPassword) {
         return res.status(401).json({
           success: false,
           error: { code: 'AUTH_FAILED', message: 'Invalid credentials' },
@@ -383,10 +385,8 @@ router.post('/logout', async (req, res) => {
   }
   const presentedToken = readRefreshCookie(req);
   if (!validRefreshToken(presentedToken)) {
-    return res.status(400).json({
-      success: false,
-      error: { code: 'VALIDATION_ERROR', message: 'A valid refresh token is required' },
-    });
+    clearRefreshCookie(res);
+    return res.json({ success: true, data: { loggedOut: true } });
   }
 
   try {
