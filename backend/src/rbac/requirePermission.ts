@@ -1,8 +1,6 @@
 import jwt from 'jsonwebtoken';
-import { PrismaClient } from '@prisma/client';
 import { Request, Response, NextFunction } from 'express';
-
-const prisma = new PrismaClient();
+import { prisma } from '../lib/prisma';
 
 interface AuthenticatedRequest extends Request {
   user?: {
@@ -29,7 +27,8 @@ function requestedBranchId(req: Request): number | null | undefined {
   return Number.isSafeInteger(id) && id > 0 ? id : undefined;
 }
 
-export function requirePermission(permissionName: string) {
+export function requirePermission(permissionName: string | string[]) {
+  const acceptedPermissions = Array.isArray(permissionName) ? permissionName : [permissionName];
   return async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const authorization = req.header('authorization');
@@ -124,7 +123,7 @@ export function requirePermission(permissionName: string) {
         }
       }
 
-      if (!granted.has(permissionName)) {
+      if (!acceptedPermissions.some((name) => granted.has(name))) {
         return res.status(403).json({
           success: false,
           error: { code: 'FORBIDDEN', message: 'Insufficient permission for the requested scope' },
