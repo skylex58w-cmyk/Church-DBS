@@ -1,10 +1,10 @@
 import { Router, Request } from 'express';
 import { body, validationResult } from 'express-validator';
-import { Prisma, PrismaClient } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import { prisma } from '../lib/prisma';
 import { requirePermission } from '../rbac/requirePermission';
 
 const router = Router();
-const prisma = new PrismaClient();
 const TYPES = ['INCOME', 'EXPENSE'] as const;
 const STATUSES = ['PENDING', 'APPROVED', 'REJECTED'] as const;
 
@@ -38,7 +38,7 @@ const transactionSelect = {
   approvedBy: { select: { id: true, fullName: true, email: true } },
 };
 
-router.get('/', requirePermission('finance.record') as any, async (req: FinanceRequest, res) => {
+router.get('/', requirePermission(['finance.record', 'finance.approve']) as any, async (req: FinanceRequest, res) => {
   const branchId = activeBranch(req, res);
   if (branchId === null) return;
   const status = typeof req.query.status === 'string' ? req.query.status : undefined;
@@ -224,7 +224,7 @@ router.get('/report', requirePermission('finance.record') as any, async (req: Fi
   }
 });
 
-router.get('/:transactionId', requirePermission('finance.record') as any, async (req: FinanceRequest, res) => {
+router.get('/:transactionId', requirePermission(['finance.record', 'finance.approve']) as any, async (req: FinanceRequest, res) => {
   const branchId = activeBranch(req, res);
   const transactionId = positiveId(req.params.transactionId);
   if (branchId === null) return;
