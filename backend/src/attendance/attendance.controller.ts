@@ -1,10 +1,9 @@
 import { Router, Request } from 'express';
 import { body, validationResult } from 'express-validator';
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../lib/prisma';
 import { requirePermission } from '../rbac/requirePermission';
 
 const router = Router();
-const prisma = new PrismaClient();
 const STATUSES = ['PRESENT', 'ABSENT', 'LATE', 'EXCUSED'] as const;
 
 interface AttendanceRequest extends Request {
