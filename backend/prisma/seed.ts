@@ -4,11 +4,21 @@
  */
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcrypt';
+import { body, validationResult } from 'express-validator';
 
 const prisma = new PrismaClient();
 
+async function normalisedAdminEmail(raw: string | undefined): Promise<string> {
+  const req = { body: { email: raw?.trim() } };
+  await body('email').isEmail().normalizeEmail().run(req);
+  if (!validationResult(req).isEmpty()) {
+    throw new Error('RBAC_DEV_ADMIN_EMAIL must be set to a valid email address');
+  }
+  return String(req.body.email);
+}
+
 async function main() {
-  const adminEmail = process.env.RBAC_DEV_ADMIN_EMAIL?.trim().toLowerCase();
+  const adminEmail = await normalisedAdminEmail(process.env.RBAC_DEV_ADMIN_EMAIL);
   const adminPassword = process.env.RBAC_DEV_ADMIN_PASSWORD;
 
   if (!adminEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail)) {
@@ -64,6 +74,14 @@ async function main() {
     }
   }
 
+  // Avoid silently creating a second administrator when an existing address normalises differently.
+  const existingUsers = await prisma.user.findMany({ select: { id: true, email: true } });
+  for (const existing of existingUsers) {
+    if (existing.email !== adminEmail && await normalisedAdminEmail(existing.email) === adminEmail) {
+      throw new Error('An existing administrator email normalises to RBAC_DEV_ADMIN_EMAIL. Update the stored email before re-running the seed; no duplicate account was created.');
+    }
+  }
+
   const passwordHash = await bcrypt.hash(adminPassword, 12);
   const adminUser = await prisma.user.upsert({
     where: { email: adminEmail },
@@ -83,6 +101,13 @@ async function main() {
     await prisma.userRole.create({
       data: { userId: adminUser.id, roleId: adminRole.id },
     });
+  }
+
+  if ((await prisma.branch.count()) === 0) {
+    const branchName = (process.env.SEED_DEFAULT_BRANCH_NAME || 'Main Branch').trim();
+    const branchCode = (process.env.SEED_DEFAULT_BRANCH_CODE || 'MAIN').trim().toUpperCase();
+    await prisma.branch.create({ data: { name: branchName, code: branchCode } });
+    console.log('Created default branch: ' + branchName + ' (' + branchCode + ')');
   }
 
   console.log('RBAC seed completed for configured administrator:', adminEmail);
