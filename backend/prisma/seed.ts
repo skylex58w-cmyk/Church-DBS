@@ -24,7 +24,7 @@ async function main() {
   if (!adminEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail)) {
     throw new Error('RBAC_DEV_ADMIN_EMAIL must be set to a valid email address');
   }
-  if (!adminPassword || adminPassword.length < 12) {
+  if (!adminPassword || adminPassword.length < 12 || /^(replace-with|changeme|change-me|your-password)/i.test(adminPassword)) {
     throw new Error('RBAC_DEV_ADMIN_PASSWORD must be set and contain at least 12 characters');
   }
 
