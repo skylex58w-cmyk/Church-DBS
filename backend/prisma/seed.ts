@@ -10,7 +10,7 @@ const prisma = new PrismaClient();
 
 async function normalisedAdminEmail(raw: string | undefined): Promise<string> {
   const req = { body: { email: raw?.trim() } };
-  await body('email').isEmail().normalizeEmail().run(req);
+  await body('email').isEmail().normalizeEmail().run(req as any);
   if (!validationResult(req).isEmpty()) {
     throw new Error('RBAC_DEV_ADMIN_EMAIL must be set to a valid email address');
   }
