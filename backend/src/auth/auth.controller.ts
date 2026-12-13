@@ -112,10 +112,10 @@ router.post('/register', (_req, res) => {
 
 router.post(
   '/login',
-  loginIpLimiter,
-  loginAccountLimiter,
   body('email').isEmail().normalizeEmail(),
   body('password').isString().notEmpty(),
+  loginIpLimiter,
+  loginAccountLimiter,
   async (req, res) => {
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
