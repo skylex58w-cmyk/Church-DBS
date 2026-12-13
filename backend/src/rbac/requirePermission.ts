@@ -1,5 +1,6 @@
 import jwt from 'jsonwebtoken';
 import { Request, Response, NextFunction } from 'express';
+import { jwtSecret } from '../config';
 import { prisma } from '../lib/prisma';
 
 interface AuthenticatedRequest extends Request {
@@ -9,14 +10,6 @@ interface AuthenticatedRequest extends Request {
     branchId: number | null;
     permissions: string[];
   };
-}
-
-function jwtSecret(): string {
-  const secret = process.env.JWT_SECRET;
-  if (!secret || secret.length < 32) {
-    throw new Error('JWT_SECRET must be configured and contain at least 32 characters');
-  }
-  return secret;
 }
 
 function requestedBranchId(req: Request): number | null | undefined {
