@@ -5,6 +5,14 @@ on:
   push:
     branches:
       - fix/phase-1-backend-compilation
+      - integration/phase1-2-claude-hardening
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend-integration.yml"
+  pull_request:
+    branches:
+      - main
+      - integration/phase2-net-changes
     paths:
       - "backend/**"
       - ".github/workflows/backend-integration.yml"
@@ -48,7 +56,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: npm
           cache-dependency-path: backend/package-lock.json
 
