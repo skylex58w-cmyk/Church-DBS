@@ -1,4 +1,4 @@
-version: '3.8'
+# Local development stack. Copy .env.example to .env before starting.
 services:
   db:
     image: postgres:15
@@ -8,24 +8,44 @@ services:
       - POSTGRES_PASSWORD=postgres
       - POSTGRES_DB=churchdb
     ports:
-      - '5432:5432'
+      - '127.0.0.1:5432:5432'
     volumes:
       - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d churchdb']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   backend:
-    build: ./backend
+    build:
+      context: ./backend
+      target: dev
     restart: unless-stopped
     depends_on:
-      - db
+      db:
+        condition: service_healthy
     ports:
-      - '3000:3000'
+      - '127.0.0.1:3000:3000'
     environment:
       - DATABASE_URL=${DATABASE_URL}
       - JWT_SECRET=${JWT_SECRET}
+      - JWT_EXPIRES_IN=${JWT_EXPIRES_IN:-1h}
+      - REFRESH_TOKEN_TTL_DAYS=${REFRESH_TOKEN_TTL_DAYS:-30}
       - AUTH_ALLOWED_ORIGINS=${AUTH_ALLOWED_ORIGINS:-http://localhost:3001}
+      - RBAC_DEV_ADMIN_EMAIL=${RBAC_DEV_ADMIN_EMAIL:-}
+      - RBAC_DEV_ADMIN_PASSWORD=${RBAC_DEV_ADMIN_PASSWORD:-}
+      - SEED_DEFAULT_BRANCH_NAME=${SEED_DEFAULT_BRANCH_NAME:-}
+      - SEED_DEFAULT_BRANCH_CODE=${SEED_DEFAULT_BRANCH_CODE:-}
+      - TRUST_PROXY=${TRUST_PROXY:-}
+      - LOGIN_MAX_FAILURES_PER_ACCOUNT=${LOGIN_MAX_FAILURES_PER_ACCOUNT:-8}
+      - LOGIN_MAX_FAILURES_PER_IP=${LOGIN_MAX_FAILURES_PER_IP:-50}
       - PORT=3000
     volumes:
       - ./backend:/usr/src/app
-    command: sh -c "npm install && npx prisma generate && npx prisma migrate deploy && npm run start:dev"
+      - backend_node_modules:/usr/src/app/node_modules
+    command: sh -c "npm ci && npx prisma generate && npx prisma migrate deploy && npm run start:dev"
 
 volumes:
   db_data:
+  backend_node_modules:
