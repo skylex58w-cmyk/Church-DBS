@@ -75,5 +75,8 @@ jobs:
       - name: Build backend
         run: npm run build
 
+      - name: Build production Docker image
+        run: docker build --target production -t church-dbs-backend:ci .
+
       - name: Run database-backed integration tests
         run: npm run test:integration
