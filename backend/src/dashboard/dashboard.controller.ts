@@ -1,9 +1,8 @@
 import { Router, Request } from 'express';
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../lib/prisma';
 import { requirePermission } from '../rbac/requirePermission';
 
 const router = Router();
-const prisma = new PrismaClient();
 
 interface DashboardRequest extends Request {
   user?: { id: number; email: string; branchId: number | null; permissions: string[] };

@@ -1,10 +1,9 @@
 import { Router, Request } from 'express';
 import { body, validationResult } from 'express-validator';
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../lib/prisma';
 import { requirePermission } from '../rbac/requirePermission';
 
 const router = Router();
-const prisma = new PrismaClient();
 
 interface MemberRequest extends Request {
   user?: { id: number; email: string; branchId: number | null; permissions: string[] };
@@ -132,11 +131,24 @@ router.post(
     const branchId = activeBranch(req, res);
     if (branchId === null) return;
     try {
-      const data = { ...req.body };
-      if (data.dateOfBirth) data.dateOfBirth = new Date(data.dateOfBirth);
-      if (data.joinedAt) data.joinedAt = new Date(data.joinedAt);
+      const toDate = (value: unknown) => (value ? new Date(String(value)) : null);
+      // Build the create payload from explicitly supported fields; never pass the request
+      // body directly to Prisma (which would permit client-supplied IDs and timestamps).
       const member = await prisma.member.create({
-        data: { ...data, branchId },
+        data: {
+          branchId,
+          firstName: req.body.firstName,
+          lastName: req.body.lastName,
+          middleName: req.body.middleName ?? null,
+          gender: req.body.gender ?? null,
+          dateOfBirth: toDate(req.body.dateOfBirth),
+          phone: req.body.phone ?? null,
+          email: req.body.email ?? null,
+          address: req.body.address ?? null,
+          maritalStatus: req.body.maritalStatus ?? null,
+          ...(req.body.membershipStatus !== undefined ? { membershipStatus: req.body.membershipStatus } : {}),
+          joinedAt: toDate(req.body.joinedAt),
+        },
         select: memberSelect,
       });
       return res.status(201).json({ success: true, data: member });

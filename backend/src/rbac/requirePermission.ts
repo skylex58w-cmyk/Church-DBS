@@ -1,8 +1,7 @@
 import jwt from 'jsonwebtoken';
-import { PrismaClient } from '@prisma/client';
 import { Request, Response, NextFunction } from 'express';
-
-const prisma = new PrismaClient();
+import { jwtSecret } from '../config';
+import { prisma } from '../lib/prisma';
 
 interface AuthenticatedRequest extends Request {
   user?: {
@@ -13,14 +12,6 @@ interface AuthenticatedRequest extends Request {
   };
 }
 
-function jwtSecret(): string {
-  const secret = process.env.JWT_SECRET;
-  if (!secret || secret.length < 32) {
-    throw new Error('JWT_SECRET must be configured and contain at least 32 characters');
-  }
-  return secret;
-}
-
 function requestedBranchId(req: Request): number | null | undefined {
   const raw = req.params.branchId ?? req.header('x-branch-id');
   if (raw === undefined) return null;
@@ -29,7 +20,8 @@ function requestedBranchId(req: Request): number | null | undefined {
   return Number.isSafeInteger(id) && id > 0 ? id : undefined;
 }
 
-export function requirePermission(permissionName: string) {
+export function requirePermission(permissionName: string | string[]) {
+  const acceptedPermissions = Array.isArray(permissionName) ? permissionName : [permissionName];
   return async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const authorization = req.header('authorization');
@@ -124,7 +116,7 @@ export function requirePermission(permissionName: string) {
         }
       }
 
-      if (!granted.has(permissionName)) {
+      if (!acceptedPermissions.some((name) => granted.has(name))) {
         return res.status(403).json({
           success: false,
           error: { code: 'FORBIDDEN', message: 'Insufficient permission for the requested scope' },

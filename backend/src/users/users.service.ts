@@ -1,7 +1,6 @@
 import bcrypt from 'bcrypt';
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../lib/prisma';
 
-const prisma = new PrismaClient();
 
 export default class UsersService {
   async findAll(branchId?: number | null) {

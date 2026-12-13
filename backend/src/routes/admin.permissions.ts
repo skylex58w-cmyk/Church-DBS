@@ -1,9 +1,8 @@
 import express from 'express';
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../lib/prisma';
 import { requirePermission } from '../rbac/requirePermission';
 
 const router = express.Router();
-const prisma = new PrismaClient();
 
 interface AdminRequest extends express.Request {
   user?: { id: number; email: string; branchId: number | null; permissions: string[] };

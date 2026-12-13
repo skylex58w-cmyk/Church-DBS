@@ -1,9 +1,14 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { apiRequest } from "@/lib/api";
+import {
+  type AuthTokenResponse,
+  apiRequest,
+  configureSession,
+  refreshSession,
+  rememberAccessToken,
+} from "@/lib/api";
 
-type AuthResponse = { token: string; tokenType: "Bearer"; expiresIn: string; refreshTokenExpiresIn: number };
 type AuthContextValue = {
   accessToken: string | null;
   isLoading: boolean;
@@ -15,39 +20,49 @@ type AuthContextValue = {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [accessToken, setAccessTokenState] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+
+  const applyToken = useCallback((token: string | null) => {
+    rememberAccessToken(token);
+    setAccessTokenState(token);
+  }, []);
+
+  useEffect(() => {
+    configureSession({ onToken: applyToken, onExpired: () => applyToken(null) });
+    return () => configureSession(null);
+  }, [applyToken]);
 
   const restoreSession = useCallback(async () => {
     try {
-      const data = await apiRequest<AuthResponse>("/auth/refresh", { method: "POST" });
-      setAccessToken(data.token);
+      const data = await refreshSession();
+      applyToken(data.token);
     } catch {
-      setAccessToken(null);
+      applyToken(null);
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [applyToken]);
 
   useEffect(() => {
     void restoreSession();
   }, [restoreSession]);
 
   const login = useCallback(async (email: string, password: string) => {
-    const data = await apiRequest<AuthResponse>("/auth/login", {
+    const data = await apiRequest<AuthTokenResponse>("/auth/login", {
       method: "POST",
       body: JSON.stringify({ email, password }),
     });
-    setAccessToken(data.token);
-  }, []);
+    applyToken(data.token);
+  }, [applyToken]);
 
   const logout = useCallback(async () => {
     try {
       await apiRequest<{ loggedOut: boolean }>("/auth/logout", { method: "POST" });
     } finally {
-      setAccessToken(null);
+      applyToken(null);
     }
-  }, []);
+  }, [applyToken]);
 
   const value = useMemo<AuthContextValue>(() => ({
     accessToken,

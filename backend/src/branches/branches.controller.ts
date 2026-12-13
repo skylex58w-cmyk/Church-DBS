@@ -1,9 +1,9 @@
 import { Router, Request } from 'express';
-import { Prisma, PrismaClient } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import { prisma } from '../lib/prisma';
 import { requirePermission } from '../rbac/requirePermission';
 
 const router = Router();
-const prisma = new PrismaClient();
 
 interface BranchRequest extends Request {
   user?: { id: number; email: string; branchId: number | null; permissions: string[] };
