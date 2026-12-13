@@ -41,22 +41,22 @@ export function failureRateLimit(options: FailureLimiterOptions) {
     res.on('finish', () => {
       const finishedAt = Date.now();
       if (res.statusCode === 401) {
-        if (entries.size >= MAX_TRACKED_KEYS) {
-          sweep(finishedAt);
-          if (entries.size >= MAX_TRACKED_KEYS) {
-            let oldestKey: string | undefined;
-            let oldestResetAt = Number.POSITIVE_INFINITY;
-            for (const [candidate, current] of entries) {
-              if (current.resetAt < oldestResetAt) {
-                oldestKey = candidate;
-                oldestResetAt = current.resetAt;
-              }
-            }
-            if (oldestKey !== undefined) entries.delete(oldestKey);
-          }
-        }
         const current = entries.get(key);
         if (!current || current.resetAt <= finishedAt) {
+          if (entries.size >= MAX_TRACKED_KEYS) {
+            sweep(finishedAt);
+            if (entries.size >= MAX_TRACKED_KEYS) {
+              let oldestKey: string | undefined;
+              let oldestResetAt = Number.POSITIVE_INFINITY;
+              for (const [candidate, tracked] of entries) {
+                if (tracked.resetAt < oldestResetAt) {
+                  oldestKey = candidate;
+                  oldestResetAt = tracked.resetAt;
+                }
+              }
+              if (oldestKey !== undefined) entries.delete(oldestKey);
+            }
+          }
           entries.set(key, { count: 1, resetAt: finishedAt + options.windowMs });
         } else {
           current.count += 1;
