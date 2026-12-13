@@ -39,12 +39,14 @@ test('failed attempts are limited and return Retry-After', () => {
 test('successful responses clear an account failure counter when configured', () => {
   const limiter = failureRateLimit({
     windowMs: 60_000,
-    maxFailures: 1,
+    maxFailures: 2,
     key: (req) => 'account:' + req.ip,
     resetOnSuccess: true,
   });
 
-  attempt(limiter, '192.0.2.2', 401);
+  assert.equal(attempt(limiter, '192.0.2.2', 401).nextCalled, true);
   assert.equal(attempt(limiter, '192.0.2.2', 200).nextCalled, true);
   assert.equal(attempt(limiter, '192.0.2.2', 401).nextCalled, true);
+  assert.equal(attempt(limiter, '192.0.2.2', 401).nextCalled, true);
+  assert.equal(attempt(limiter, '192.0.2.2', 401).nextCalled, false);
 });
